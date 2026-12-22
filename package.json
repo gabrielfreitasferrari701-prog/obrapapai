@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test testes/*.test.js"
+    "test": "node --test testes/*.test.js",
+    "versao": "node testes/versao.js gravar"
   },
   "dependencies": {
     "@vercel/blob": "^3.0.1",

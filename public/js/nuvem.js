@@ -1,13 +1,13 @@
 // Conversa com o servidor. O que não consegue enviar fica guardado no celular e vai quando a internet voltar.
 import { aplicar, completar, estadoVazio } from './nucleo.js';
 
-const CHAVE = 'obra.codigo', DADOS = 'obra.dados', FILA = 'obra.fila';
+const CHAVE = 'obra.codigo', DADOS = 'obra.dados', FILA = 'obra.fila', HORA = 'obra.hora';
 const lerLocal = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
 
 export function criarNuvem({ demo = null, avisar }) {
   let base = completar(demo || lerLocal(DADOS, estadoVazio()));
   let fila = demo ? [] : lerLocal(FILA, []);
-  let enviando = false, semRede = false;
+  let enviando = false, semRede = false, gravados = 0;
   const fotosDemo = new Map();
 
   const codigo = () => localStorage.getItem(CHAVE) || '';
@@ -38,12 +38,15 @@ export function criarNuvem({ demo = null, avisar }) {
           : await chamar('/api/foto?id=' + item.foto, { method: 'POST', body: await (await fetch(item.dados)).blob() });
         if (r.status === 401) return avisar('codigo');
         if (r.status >= 500 || r.status === 429) throw new Error('servidor');
-        const corpo = await r.json();
+        const corpo = await r.json().catch(() => null);
+        // Resposta que não veio do nosso servidor: guarda e tenta de novo. Só foto grande demais não tem jeito.
+        if (!corpo && r.status !== 413) throw new Error('servidor');
         fila.shift();
+        gravados++;
         if (r.ok && item.op) base = completar(corpo);
         guardar();
         semRede = false;
-        if (!r.ok) avisar('recusado', corpo.erro);
+        if (!r.ok) avisar('recusado', corpo?.erro || 'A foto era grande demais e não foi guardada. Tire outra.');
         avisar('mudou');
       }
     } catch {
@@ -70,7 +73,7 @@ export function criarNuvem({ demo = null, avisar }) {
 
   return {
     estado, enviar, codigo,
-    situacao: () => ({ pendentes: fila.filter(i => i.op).length, semRede }),
+    situacao: () => ({ pendentes: fila.filter(i => i.op).length, semRede, hora: Number(localStorage.getItem(HORA)) || 0 }),
     definirCodigo: c => localStorage.setItem(CHAVE, c),
     alterar(op, foto) {
       aplicar(estado(), op); // recusa na hora o que o servidor recusaria
@@ -79,15 +82,18 @@ export function criarNuvem({ demo = null, avisar }) {
     async atualizar() {
       if (demo) return;
       if (fila.length) await enviar();
-      if (fila.length) return;
       try {
+        // Mesmo com lançamento esperando na fila, busca o que os outros aparelhos lançaram: a fila entra por cima.
+        const antesDe = gravados;
         const r = await chamar('/api/dados');
         if (r.status === 401) return avisar('codigo');
         if (!r.ok) throw new Error('servidor');
         const novo = await r.json();
         const antes = JSON.stringify(base), estavaSemRede = semRede;
-        if (!fila.length) base = completar(novo);
+        // Se algo foi gravado durante a busca, esta resposta já está velha.
+        if (gravados === antesDe) base = completar(novo);
         semRede = false;
+        localStorage.setItem(HORA, Date.now());
         guardar();
         // Sem novidade não redesenha: a pessoa pode estar com uma lista ou pergunta aberta.
         if (JSON.stringify(base) === antes && !estavaSemRede) return;

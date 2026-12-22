@@ -1,9 +1,15 @@
 // Deixa o site abrir sem internet. Com internet, usa sempre a versão mais nova.
-const CACHE = 'obra-3';
-const ARQUIVOS = ['/', '/estilo.css', '/js/app.js', '/js/nucleo.js', '/js/nuvem.js', '/js/exemplo.js', '/js/celular.js', '/icone.svg',
+const CACHE = 'obra-4';
+const ARQUIVOS = ['/', '/estilo.css', '/js/app.js', '/js/nucleo.js', '/js/nuvem.js', '/js/exemplo.js', '/js/celular.js', '/js/versao.js', '/icone.svg',
   '/fontes/barlow-latin-400-normal.woff2', '/fontes/barlow-latin-600-normal.woff2', '/fontes/barlow-latin-700-normal.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const velhos = (await caches.keys()).filter(k => k !== CACHE);
+  await Promise.all(velhos.map(k => caches.delete(k)));
+  await self.clients.claim();
+  // Telas abertas numa versão que ainda não sabia se atualizar sozinha.
+  if (velhos.some(k => ['obra-1', 'obra-2', 'obra-3'].includes(k))) for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url).catch(() => {});
+})()));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/')) return;

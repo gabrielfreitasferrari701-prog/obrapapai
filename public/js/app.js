@@ -5,6 +5,7 @@ import {
 import { criarNuvem } from './nuvem.js';
 import { criarCelular } from './celular.js';
 import { exemplo } from './exemplo.js';
+import { VERSAO } from './versao.js';
 
 const app = document.getElementById('app');
 const caixaAviso = document.getElementById('aviso');
@@ -158,11 +159,16 @@ function barras(itens, nome, total, acao) {
   }).join('')}</div>`;
 }
 
+const horaBr = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+// Mostra se este aparelho está em dia com a nuvem.
+const emDia = () => { const { hora, semRede } = nuvem.situacao(); return MODO_EXEMPLO || semRede || !hora ? '' : `<p class="em-dia">Salvo na nuvem. Atualizado às ${horaBr(hora)}. Versão ${VERSAO}</p>`; };
+
 function avisoRede() {
-  if (MODO_EXEMPLO) return '<div class="faixa">Exemplo com dados inventados. Nada aqui fica salvo.</div>';
-  const { pendentes, semRede } = nuvem.situacao();
+  if (MODO_EXEMPLO) return '<div class="faixa">Exemplo com dados inventados. Nada aqui fica salvo. <a href="/">Abrir o site de verdade</a></div>';
+  const { pendentes, semRede, hora } = nuvem.situacao();
   if (!semRede) return '';
-  return `<div class="faixa">Sem internet. ${pendentes ? `${pendentes === 1 ? '1 lançamento está guardado' : pendentes + ' lançamentos estão guardados'} no celular e ${pendentes === 1 ? 'vai' : 'vão'} sozinho${pendentes === 1 ? '' : 's'} quando voltar.` : 'Pode lançar assim mesmo.'}</div>`;
+  const desde = hora ? ` Mostrando os dados de ${quando(dataIso(new Date(hora))).toLowerCase()}, ${horaBr(hora)}.` : '';
+  return `<div class="faixa">${navigator.onLine ? 'Não consegui falar com a nuvem.' : 'Sem internet.'}${desde} ${pendentes ? `${pendentes === 1 ? '1 lançamento está guardado' : pendentes + ' lançamentos estão guardados'} no celular e ${pendentes === 1 ? 'vai' : 'vão'} sozinho${pendentes === 1 ? '' : 's'} quando voltar.` : 'Pode lançar assim mesmo.'} <button data-tentar>Tentar de novo</button></div>`;
 }
 
 // Nome da obra aberta e, ao lado, o botão para escolher outra.
@@ -175,7 +181,7 @@ function moldura(miolo, topo) {
   return `
     <header>${topo || `<button class="obra" data-ir="obras">${nomeETrocar('Você está na obra', o.nome)}</button>`}</header>
     ${avisoRede()}
-    <main>${miolo}</main>
+    <main>${miolo}${tela.nome === 'avisos' ? emDia() : ''}</main>
     <div class="rodape">
       ${tela.nome === 'lucro' ? `<button class="lancar verde-cheio" data-ir="entrada">${icone('mais')}Lançar entrada</button>` : `<button class="lancar" data-ir="lancar">${icone('mais')}Lançar gasto</button>`}
       <nav aria-label="Telas">${aba('avisos', 'aviso', `Avisos${urgentes ? `<em class="conte" aria-label="${urgentes} para ver hoje">${urgentes}</em>` : ''}`)}${aba('inicio', 'inicio', 'Início')}${aba('gastos', 'lista', 'Gastos')}${aba('graficos', 'grafico', 'Gráficos')}${aba('lucro', 'lucro', 'Lucro')}${MODO_EXEMPLO ? '' : `<a href="/planilha.html">${icone('tabela')}<span>Planilhas</span></a>`}</nav>
@@ -832,6 +838,7 @@ app.addEventListener('click', e => {
     manter();
     avisar(`Recebido: ${dinheiro(x.valor)}`, 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'entrada.salvar', entrada: x })); manter(); });
   } else if ('ligarCelular' in d) noCelular(b, 'ligar', 'Ligado. O teste chega em alguns segundos.');
+  else if ('tentar' in d) { b.disabled = true; b.textContent = 'Tentando...'; nuvem.atualizar().then(() => { if (nuvem.situacao().semRede) { b.disabled = false; b.textContent = 'Tentar de novo'; } }); }
   else if ('testarCelular' in d) noCelular(b, 'testar', 'Teste enviado. Ele chega em alguns segundos.');
   else if ('desligarCelular' in d) noCelular(b, 'desligar', 'Avisos desligados neste celular.');
   else if ('instalar' in d) { instalar.prompt(); instalar = null; desenhar(); }
@@ -895,15 +902,33 @@ else desenhar();
 
 // Busca o que foi lançado em outro aparelho: ao voltar para o site e a cada minuto de uso. Parado há 15 minutos, descansa.
 let ultima = Date.now(), ultimoToque = Date.now();
+// Se já saiu versão nova do site, recarrega. Nunca por cima de quem está digitando.
+let conferida = 0;
+async function conferirVersao() {
+  if (MODO_EXEMPLO || Date.now() - conferida < 30000) return;
+  conferida = Date.now();
+  try {
+    const nova = (await (await fetch('/js/versao.js', { cache: 'no-store', signal: AbortSignal.timeout(10000) })).text()).match(/'(\w+)'/)?.[1];
+    const livre = ['avisos', 'inicio', 'contas', 'gastos', 'graficos', 'lucro', 'obras'].includes(tela.nome) && !document.querySelector('dialog') && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName);
+    // Uma vez por versão, para nunca ficar recarregando sem parar.
+    if (!nova || nova === VERSAO || !livre || sessionStorage.getItem('obra.recarregou') === nova) return;
+    sessionStorage.setItem('obra.recarregou', nova);
+    location.reload();
+  } catch { /* sem internet: fica como está */ }
+}
 const buscarNovidades = espera => {
   if (document.visibilityState !== 'visible' || !nuvem.codigo() || Date.now() - ultima < espera) return;
   ultima = Date.now();
   nuvem.atualizar();
+  conferirVersao();
 };
 document.addEventListener('visibilitychange', () => { ultimoToque = Date.now(); buscarNovidades(10000); if (document.visibilityState === 'visible' && avisosNoCelular === 'bloqueado') verCelular(); });
 addEventListener('pointerdown', () => { ultimoToque = Date.now(); buscarNovidades(60000); }, { passive: true });
 setInterval(() => { if (Date.now() - ultimoToque < 15 * 60000) buscarNovidades(55000); }, 60000);
 addEventListener('online', () => nuvem.atualizar());
+// O iPhone às vezes traz a tela congelada de volta, sem carregar de novo.
+addEventListener('pageshow', e => { if (e.persisted) buscarNovidades(0); });
+conferirVersao();
 setInterval(() => { if (nuvem.situacao().pendentes) nuvem.enviar(); }, 20000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
 addEventListener('hashchange', () => { const c = location.hash.match(/entrar=([^&]+)/)?.[1]; if (c && decodeURIComponent(c) !== nuvem.codigo()) entrar(c); });

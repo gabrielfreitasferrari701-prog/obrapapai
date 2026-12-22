@@ -41,6 +41,9 @@ header { background: var(--tinta); color: #fff; padding: max(.5rem, env(safe-are
 .simples { display: flex; align-items: center; gap: 1rem; position: sticky; top: 0; z-index: 2; }
 .simples h1 { font-size: 1.3rem; }
 .simples button { display: flex; align-items: center; gap: .2rem; min-height: 3rem; padding: 0 .5rem 0 0; font-weight: 600; }
+
+.faixa button, .faixa a { text-decoration: underline; font-weight: 700; padding: .3rem 0; }
+.em-dia { margin-top: 1.5rem; text-align: center; font-size: .95rem; color: var(--tinta-2); }
 .faixa { background: var(--amarelo); padding: .6rem max(1rem, calc(50% - 19rem)); font-weight: 600; }
 
 /* Início */

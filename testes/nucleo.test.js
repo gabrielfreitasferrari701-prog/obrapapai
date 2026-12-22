@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as N from '../public/js/nucleo.js';
 import { criarServico } from '../lib/servico.js';
+import { versaoCerta, versaoGravada } from './versao.js';
 import { criarPush } from '../lib/push.js';
 import { criarWhats, lerContato } from '../lib/whats.js';
 
@@ -282,3 +283,5 @@ test('notificação no celular: liga, manda uma vez por dia, tenta de novo quem 
   assert.equal((await s.mudarPush(pedir({ acao: 'mandarDoDia' }))).status, 400);
   assert.doesNotMatch(await (await s.mudarPush(pedir({ acao: 'ver' }))).text(), /private/i);
 });
+
+test('versão do site está em dia (se falhar: npm run versao)', () => assert.equal(versaoGravada(), versaoCerta()));
