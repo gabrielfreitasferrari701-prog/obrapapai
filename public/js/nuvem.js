@@ -8,7 +8,7 @@ export function criarNuvem({ demo = null, avisar }) {
   let base = completar(demo || lerLocal(DADOS, estadoVazio()));
   let fila = demo ? [] : lerLocal(FILA, []);
   let enviando = false, semRede = false, gravados = 0;
-  const fotosDemo = new Map();
+  const fotosDemo = new Map(), fotosAbertas = new Map();
 
   const codigo = () => localStorage.getItem(CHAVE) || '';
   const chamar = (url, opcoes = {}) =>
@@ -116,9 +116,13 @@ export function criarNuvem({ demo = null, avisar }) {
     async foto(id) {
       const local = demo ? fotosDemo.get(id) : fila.find(i => i.foto === id)?.dados;
       if (local) return local;
-      const r = await chamar('/api/foto?id=' + id);
-      if (!r.ok) throw new Error('Foto não encontrada.');
-      return URL.createObjectURL(await r.blob());
+      // A mesma página do caderno serve a vários gastos: baixa uma vez só.
+      if (!fotosAbertas.has(id)) {
+        const r = await chamar('/api/foto?id=' + id);
+        if (!r.ok) throw new Error('Foto não encontrada.');
+        fotosAbertas.set(id, URL.createObjectURL(await r.blob()));
+      }
+      return fotosAbertas.get(id);
     },
   };
 }

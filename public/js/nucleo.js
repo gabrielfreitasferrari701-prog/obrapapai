@@ -8,6 +8,7 @@ export const CATEGORIAS = [
   ['combustivel', 'Combustível'],
   ['comida', 'Comida'],
   ['taxa', 'Taxa e documento'],
+  ['terreno', 'Terreno'],
   ['outro', 'Outros'],
 ];
 

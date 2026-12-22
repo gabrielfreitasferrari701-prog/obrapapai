@@ -23,6 +23,7 @@ const TRACOS = {
   combustivel: '<path d="M4 20V4h9v16M3 20h11M6.500 7h4v4h-4zM13 12h3v5a2 2 0 0 0 4 0V9l-3-3"/>',
   comida: '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-2-3-5s1-6 3-6z"/>',
   taxa: '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/>',
+  terreno: '<path d="M3 9l9-5 9 5-9 5zM3 9v6l9 5 9-5V9M12 14v6"/>',
   outro: '<circle cx="5" cy="12" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="19" cy="12" r="1.500"/>',
   inicio: '<path d="M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6"/>',
   lista: '<path d="M8 6h13M8 12h13M8 18h13M3.500 6h.01M3.500 12h.01M3.500 18h.01"/>',
@@ -94,6 +95,25 @@ function perguntar(titulo, texto, sim) {
   });
 }
 
+// Fotos das páginas do caderno têm o número no nome: caderno-mansoes-p06.
+const doCaderno = id => Number(id.match(/^caderno-.*-p(\d+)$/)?.[1]) || 0;
+
+// Foto na tela toda. Um toque aumenta, outro diminui.
+async function abrirFoto(id) {
+  const d = document.createElement('dialog');
+  d.className = 'foto-cheia';
+  d.innerHTML = '<button class="principal">Fechar</button><div><p>Abrindo a foto...</p></div>';
+  $('button', d).onclick = () => d.close();
+  d.onclose = () => d.remove();
+  document.body.append(d);
+  d.showModal();
+  try {
+    const src = await nuvem.foto(id);
+    $('div', d).innerHTML = `<img src="${src}" alt="Foto. Toque para aumentar">`;
+    $('img', d).onclick = e => e.target.classList.toggle('grande');
+  } catch { $('div', d).innerHTML = '<p>A foto não abriu agora. Tente com internet.</p>'; }
+}
+
 function tentar(fn) {
   try { fn(); return true; } catch (e) { avisar(e.message); return false; }
 }
@@ -144,7 +164,7 @@ const linhaGasto = g => `
   <button class="gasto" data-gasto="${g.id}">
     <span class="bola">${icone(g.categoria)}</span>
     <span class="meio"><b>${esc(g.descricao || nomeCategoria(g.categoria))}</b>
-      <small>${quando(g.data)}${g.loja ? ' · ' + esc(g.loja) : ''}</small></span>
+      <small>${quando(g.data)}${g.loja ? ' · ' + esc(g.loja) : ''}${g.foto ? ' · com foto' : ''}</small></span>
     <span class="fim"><b>${dinheiro(g.valor)}</b>${g.parcelas?.length ? `<small class="${g.pago ? 'quieto' : 'falta'}">${pagas(g)} de ${g.parcelas.length} pagas</small>` : g.pago ? '' : '<small class="falta">Falta pagar</small>'}</span>
   </button>`;
 
@@ -164,7 +184,7 @@ const horaBr = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', m
 const emDia = () => { const { hora, semRede } = nuvem.situacao(); return MODO_EXEMPLO || semRede || !hora ? '' : `<p class="em-dia">Salvo na nuvem. Atualizado às ${horaBr(hora)}. Versão ${VERSAO}</p>`; };
 
 function avisoRede() {
-  if (MODO_EXEMPLO) return '<div class="faixa">Exemplo com dados inventados. Nada aqui fica salvo. <a href="/">Abrir o site de verdade</a></div>';
+  if (MODO_EXEMPLO) return '<div class="faixa exemplo"><b>Este não é o site de verdade.</b> É só um exemplo, com obras inventadas. Nada fica salvo. <a href="/">Abrir o site de verdade</a></div>';
   const { pendentes, semRede, hora } = nuvem.situacao();
   if (!semRede) return '';
   const desde = hora ? ` Mostrando os dados de ${quando(dataIso(new Date(hora))).toLowerCase()}, ${horaBr(hora)}.` : '';
@@ -183,7 +203,7 @@ function moldura(miolo, topo) {
     ${avisoRede()}
     <main>${miolo}${tela.nome === 'avisos' ? emDia() : ''}</main>
     <div class="rodape">
-      ${tela.nome === 'lucro' ? `<button class="lancar verde-cheio" data-ir="entrada">${icone('mais')}Lançar entrada</button>` : `<button class="lancar" data-ir="lancar">${icone('mais')}Lançar gasto</button>`}
+      ${tela.nome === 'lucro' ? `<button class="lancar verde-cheio" data-ir="entrada">${icone('mais')}Lançar o que recebi</button>` : `<button class="lancar" data-ir="lancar">${icone('mais')}Lançar gasto</button>`}
       <nav aria-label="Telas">${aba('avisos', 'aviso', `Avisos${urgentes ? `<em class="conte" aria-label="${urgentes} para ver hoje">${urgentes}</em>` : ''}`)}${aba('inicio', 'inicio', 'Início')}${aba('gastos', 'lista', 'Gastos')}${aba('graficos', 'grafico', 'Gráficos')}${aba('lucro', 'lucro', 'Lucro')}${MODO_EXEMPLO ? '' : `<a href="/planilha.html">${icone('tabela')}<span>Planilhas</span></a>`}</nav>
     </div>`;
 }
@@ -209,7 +229,13 @@ const telas = {
   entrar() {
     app.innerHTML = `<main class="sozinha"><img src="/icone.svg" alt="" width="88" height="88"><h1>Gastos da Obra</h1>
       <p>${tela.errado ? 'Esse código não funcionou. Confira se copiou inteiro.' : 'Para entrar, toque no link que você recebeu. Se preferir, cole o link ou o código aqui.'}</p>
-      <form><label for="cod">Link ou código</label><input id="cod" autocomplete="off" autocapitalize="off" required><button class="principal">Entrar</button></form></main>`;
+      <form><label for="cod">Link ou código</label><input id="cod" autocomplete="off" autocapitalize="off" required><button class="principal">Entrar</button>${navigator.clipboard?.readText ? '<button type="button" class="claro" id="colar">Colar o link copiado</button>' : ''}</form></main>`;
+    if ($('#colar')) $('#colar').onclick = async () => {
+      const t = await navigator.clipboard.readText().catch(() => '');
+      if (!t.trim()) return avisar('Não achei nada copiado. Copie o link que você recebeu e toque aqui de novo.');
+      $('#cod').value = t.trim();
+      $('form').requestSubmit();
+    };
     $('form').onsubmit = e => {
       e.preventDefault();
       const v = $('#cod').value.trim();
@@ -418,13 +444,14 @@ const telas = {
     const antigo = tela.id && nuvem.estado().gastos.find(g => g.id === tela.id);
     if (tela.id && !antigo) { tela = { nome: 'inicio' }; return desenhar(); }
     const hoje = dataIso(), ontem = somarDias(hoje, -1);
-    const g = antigo ? { ...antigo } : { id: novoId(), obraId: obraAtual().id, valor: 0, categoria: '', data: hoje, descricao: '', loja: '', etapa: '', pago: true, vence: '', foto: '' };
+    const g = antigo ? { ...antigo } : { id: novoId(), obraId: tela.obraId || obraAtual().id, valor: 0, categoria: tela.categoria || '', data: hoje, descricao: '', loja: '', etapa: '', pago: true, vence: '', foto: '' };
     let fotoNova = null;
     const escolhas = obras().filter(o => !o.terminada || o.id === g.obraId);
     const lojas = [...new Set(nuvem.estado().gastos.map(x => x.loja).filter(Boolean))].slice(-40);
     app.innerHTML = `
       <header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>${antigo ? 'Mudar gasto' : 'Lançar gasto'}</h1></header>
       <main><form id="fg" novalidate autocomplete="off">
+        ${g.foto ? `<button type="button" class="claro ver-foto" id="verFoto">${icone('camera')}${doCaderno(g.foto) ? `Ver a página ${doCaderno(g.foto)} do caderno` : 'Ver a foto da nota'}</button>` : ''}
         ${campoObra(escolhas, g.obraId)}
         <label class="grande" for="valor">Quanto foi?</label>
         <div class="valor"><span>R$</span><input id="valor" inputmode="decimal" placeholder="0" value="${paraCampo(g.valor)}"></div>
@@ -472,6 +499,7 @@ const telas = {
     f.oninput = atualizar;
     atualizar();
     const mostrarFoto = src => { $('#previa').innerHTML = `<img src="${src}" alt="Foto da nota">`; };
+    if (g.foto) $('#verFoto').onclick = () => abrirFoto(g.foto);
     if (g.foto) nuvem.foto(g.foto).then(s => $('#previa') && mostrarFoto(s)).catch(() => { if ($('#previa')) $('#previa').textContent = 'A foto não abriu agora. Tente com internet.'; });
     $('#arquivo').onchange = async e => {
       const arq = e.target.files[0];
@@ -530,7 +558,7 @@ const telas = {
     const x = antiga || { id: novoId(), obraId: (obraAtual().terminada && abertas[0] || obraAtual()).id, valor: 0, tipo: '', data: hoje, descricao: '', recebido: true };
     const opcao = (nome, valor, texto, marcada) => `<label><input type="radio" name="${nome}" value="${valor}" ${marcada ? 'checked' : ''}><span>${texto}</span></label>`;
     app.innerHTML = `
-      <header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>${antiga ? 'Mudar entrada' : 'Lançar entrada'}</h1></header>
+      <header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>${antiga ? 'Mudar entrada' : 'Lançar o que recebi'}</h1></header>
       <main><form id="fe" novalidate autocomplete="off">
         ${campoObra(e.obras.filter(o => !o.terminada || o.id === x.obraId), x.obraId)}
         <label class="grande" for="valor">Quanto entrou?</label>
@@ -612,7 +640,7 @@ const telas = {
         ${completo ? `<label for="local">Onde fica? <em>se quiser</em></label><input id="local" maxlength="80" placeholder="Ex.: Rua 7, 120, Centro" value="${esc(antiga?.local)}">
         <label for="cliente">Cliente <em>se quiser</em></label><input id="cliente" maxlength="60" placeholder="Ex.: Antônio" value="${esc(antiga?.cliente)}">
         <label for="inicio">Quando começou? <em>se quiser</em></label><input type="date" id="inicio" max="2100-12-31" value="${antiga?.inicio || ''}">
-        <label for="contrato">Quanto vai receber pela obra? <em>se souber</em></label>
+        <label for="contrato">Quanto vai receber, ou por quanto vai vender? <em>se souber</em></label>
         <div class="valor menor"><span>R$</span><input id="contrato" inputmode="decimal" placeholder="0" value="${paraCampo(antiga?.contrato)}"></div>` : ''}
         <label for="orc">Quanto pretende gastar no total? <em>se quiser</em></label>
         <div class="valor menor"><span>R$</span><input id="orc" inputmode="decimal" placeholder="0" value="${paraCampo(antiga?.orcamento)}"></div>
@@ -738,6 +766,7 @@ function lucroDaObra(e, o, hoje) {
   const barra = (m, qual) => `<i class="${qual}" style="height:${m.total ? Math.max(2, (m.total * 140) / maior) : 0}px"></i>`;
   const nome = x => esc(x.descricao || nomeEntrada(x.tipo));
   const semData = somar(e.gastos.filter(g => g.obraId === o.id && !g.data));
+  const deTipo = c => somar(e.gastos.filter(g => g.obraId === o.id && g.categoria === c));
   const falta = [!o.contrato && 'quanto vai receber', !o.orcamento && 'quanto pode gastar'].filter(Boolean);
   return `
     ${o.local ? `<a class="local" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.local)}" target="_blank" rel="noopener">${icone('local')}<span>${esc(o.local)}</span></a>` : ''}
@@ -753,6 +782,11 @@ function lucroDaObra(e, o, hoje) {
       ${r.receita ? linhaValor('Vai receber no total', r.receita) : ''}${linhaValor('Já recebeu', r.recebido)}${r.receita ? linhaValor('Falta receber', r.faltaReceber) : ''}
       ${linhaValor('Já pagou', r.pago)}${linhaValor('Falta pagar', r.aPagar)}${linhaValor('Dinheiro em mãos', r.caixa, 'forte ' + cor(r.caixa))}</dl>
       ${r.caixa < 0 ? '<p class="ajuda">Está negativo: já pagou mais do que recebeu nesta obra.</p>' : ''}</section>
+    <section><h2>Terreno e documentos</h2><dl class="numeros">
+      ${linhaValor('Terreno', deTipo('terreno'))}${linhaValor('Documentos', deTipo('taxa'))}${linhaValor('Total', deTipo('terreno') + deTipo('taxa'), 'forte')}</dl>
+      <p class="ajuda">Já está dentro do que a obra gastou, e diminui o lucro.</p>
+      <div class="dois"><button class="claro" data-lancar-em="terreno">Lançar terreno</button><button class="claro" data-lancar-em="taxa">Lançar documento</button></div>
+      ${deTipo('terreno') + deTipo('taxa') ? `<div class="dois">${deTipo('terreno') ? '<button class="claro" data-categoria="terreno">Ver terreno</button>' : ''}${deTipo('taxa') ? '<button class="claro" data-categoria="taxa">Ver documentos</button>' : ''}</div>` : ''}</section>
     ${abertas.length ? `<section><h2>Falta receber</h2>${abertas.map(x => linhaReceber(x, hoje)).join('')}</section>` : ''}
     ${maior ? `<section><h2>Entrou e saiu por mês</h2><p class="chaves"><span><i class="entrou"></i>Entrou</span><span><i></i>Saiu</span></p>
       <div class="duplas">${saiu.map((m, i) => `<div><span>${barra(entrou[i], 'entrou')}${barra(m, 'saiu')}</span><b>${nomeMes(m.mes, true)}</b></div>`).join('')}</div>
@@ -760,7 +794,7 @@ function lucroDaObra(e, o, hoje) {
         `<tr><th>${nomeMes(m.mes, true)}</th><td>${dinheiro(entrou[i].total)}</td><td>${dinheiro(m.total)}</td></tr>`).join('')}</tbody></table></details>
       ${semData ? `<p class="ajuda">Fora daqui: ${dinheiro(semData)} em gastos sem data.</p>` : ''}</section>` : ''}
     <section><h2>Entradas</h2>${recebidas.length ? recebidas.map(x => `<button class="gasto" data-entrada="${x.id}"><span class="meio"><b>${nome(x)}</b><small>${[quando(x.data), nomeForma(x.forma)].filter(Boolean).join(' · ')}</small></span>
-      <span class="fim"><b class="verde">+ ${dinheiro(x.valor)}</b></span></button>`).join('') : '<p class="ajuda">Nenhum dinheiro recebido ainda. Toque em Lançar entrada.</p>'}</section>
+      <span class="fim"><b class="verde">+ ${dinheiro(x.valor)}</b></span></button>`).join('') : '<p class="ajuda">Nenhum dinheiro recebido ainda. Toque em Lançar o que recebi.</p>'}</section>
     <button class="claro" data-completar="${o.id}">Mudar local e valores da obra</button>
     <button class="claro" data-planilha-geral="${o.id}">Baixar planilha com entradas e gastos</button>`;
 }
@@ -828,6 +862,7 @@ app.addEventListener('click', e => {
   if (d.ir) ir(d.ir);
   else if ('voltar' in d) voltar();
   else if (d.gasto) ir('lancar', { id: d.gasto });
+  else if (d.lancarEm) ir('lancar', { categoria: d.lancarEm, obraId: obraAtual().id });
   else if (d.lucro) { guardarObra(d.lucro); ir('lucro', { todas: false }); }
   else if (d.entrada) ir('entrada', { id: d.entrada });
   else if ('novaCompleta' in d) ir('obra', { completo: true });
@@ -893,6 +928,13 @@ async function entrar(codigo) {
   carregou = true;
   desenhar();
   verCelular();
+}
+
+// Atalho criado no exemplo: se este aparelho já tem acesso, vai direto para o site de verdade. E o exemplo não se instala como se fosse ele.
+if (MODO_EXEMPLO) {
+  if (nuvem.codigo() && (navigator.standalone || matchMedia('(display-mode: standalone)').matches)) location.replace('/');
+  document.querySelectorAll('link[rel=manifest], link[rel=apple-touch-icon]').forEach(l => l.remove());
+  document.title = 'EXEMPLO, não é o site';
 }
 
 const doLink = location.hash.match(/entrar=([^&]+)/)?.[1];

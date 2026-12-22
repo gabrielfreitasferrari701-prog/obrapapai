@@ -265,3 +265,14 @@ tbody tr { border-top: 1px solid var(--linha); }
 #aviso.visivel button { pointer-events: auto; }
 .passos { margin: 0 0 1rem; padding-left: 1.6rem; }
 .passos li { padding: .4rem 0; line-height: 1.35; }
+.faixa.exemplo { background: #84160f; color: #fff; }
+.faixa.exemplo a { display: inline-block; color: #fff; }
+.dois { display: flex; gap: .5rem; }
+.ver-foto { display: flex; align-items: center; justify-content: center; gap: .5rem; margin: 0 0 1rem; }
+dialog.foto-cheia { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: calc(.6rem + env(safe-area-inset-top)) .6rem .6rem; border-radius: 0; background: #1d2433; color: #fff; }
+.foto-cheia[open] { display: flex; flex-direction: column; gap: .6rem; }
+.foto-cheia > div { flex: 1; min-height: 0; overflow: auto; }
+.foto-cheia > button { color: #1d2433; flex: none; }
+.foto-cheia img { display: block; width: 100%; }
+.foto-cheia img.grande { width: 220%; max-width: none; }
+.numeros dd { white-space: nowrap; }
