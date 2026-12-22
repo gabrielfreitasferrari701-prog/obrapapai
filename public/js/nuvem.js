@@ -1,0 +1,102 @@
+// Conversa com o servidor. O que não consegue enviar fica guardado no celular e vai quando a internet voltar.
+import { aplicar, estadoVazio } from './nucleo.js';
+
+const CHAVE = 'obra.codigo', DADOS = 'obra.dados', FILA = 'obra.fila';
+const lerLocal = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
+
+export function criarNuvem({ demo = null, avisar }) {
+  let base = demo || lerLocal(DADOS, estadoVazio());
+  let fila = demo ? [] : lerLocal(FILA, []);
+  let enviando = false, semRede = false;
+  const fotosDemo = new Map();
+
+  const codigo = () => localStorage.getItem(CHAVE) || '';
+  const chamar = (url, opcoes = {}) =>
+    fetch(url, { ...opcoes, headers: { ...opcoes.headers, 'x-codigo': codigo() }, signal: AbortSignal.timeout(25000) });
+
+  function estado() {
+    return fila.reduce((e, item) => {
+      if (!item.op) return e;
+      try { return aplicar(e, item.op); } catch { return e; }
+    }, base);
+  }
+
+  function guardar() {
+    if (demo) return;
+    localStorage.setItem(FILA, JSON.stringify(fila));
+    localStorage.setItem(DADOS, JSON.stringify(base));
+  }
+
+  async function enviar() {
+    if (demo || enviando || !codigo()) return;
+    enviando = true;
+    try {
+      while (fila.length) {
+        const item = fila[0];
+        const r = item.op
+          ? await chamar('/api/dados', { method: 'POST', body: JSON.stringify(item.op) })
+          : await chamar('/api/foto?id=' + item.foto, { method: 'POST', body: await (await fetch(item.dados)).blob() });
+        if (r.status === 401) return avisar('codigo');
+        if (r.status >= 500 || r.status === 429) throw new Error('servidor');
+        const corpo = await r.json();
+        fila.shift();
+        if (r.ok && item.op) base = corpo;
+        guardar();
+        semRede = false;
+        if (!r.ok) avisar('recusado', corpo.erro);
+        avisar('mudou');
+      }
+    } catch {
+      semRede = true;
+      avisar('mudou');
+    } finally {
+      enviando = false;
+    }
+  }
+
+  function enfileirar(...itens) {
+    if (demo) {
+      for (const i of itens) i.op ? (base = aplicar(base, i.op)) : fotosDemo.set(i.foto, i.dados);
+      return;
+    }
+    const antes = fila;
+    fila = [...fila, ...itens];
+    try { guardar(); } catch {
+      fila = antes;
+      throw new Error('O celular está sem espaço para guardar. Conecte na internet e tente de novo.');
+    }
+    enviar();
+  }
+
+  return {
+    estado, enviar, codigo,
+    situacao: () => ({ pendentes: fila.filter(i => i.op).length, semRede }),
+    definirCodigo: c => localStorage.setItem(CHAVE, c),
+    alterar(op, foto) {
+      aplicar(estado(), op); // recusa na hora o que o servidor recusaria
+      enfileirar(...(foto ? [{ foto: foto.id, dados: foto.dados }] : []), { op });
+    },
+    async atualizar() {
+      if (demo) return;
+      if (fila.length) await enviar();
+      if (fila.length) return;
+      try {
+        const r = await chamar('/api/dados');
+        if (r.status === 401) return avisar('codigo');
+        if (!r.ok) throw new Error('servidor');
+        const novo = await r.json();
+        if (!fila.length) base = novo;
+        semRede = false;
+        guardar();
+      } catch { semRede = true; }
+      avisar('mudou');
+    },
+    async foto(id) {
+      const local = demo ? fotosDemo.get(id) : fila.find(i => i.foto === id)?.dados;
+      if (local) return local;
+      const r = await chamar('/api/foto?id=' + id);
+      if (!r.ok) throw new Error('Foto não encontrada.');
+      return URL.createObjectURL(await r.blob());
+    },
+  };
+}
