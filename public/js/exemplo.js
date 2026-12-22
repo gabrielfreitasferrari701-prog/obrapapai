@@ -61,6 +61,10 @@ export function exemplo() {
       // Compra parcelada: a primeira caiu no dia da compra e já foi paga.
       parcelas: vezes ? dividir(valor, vezes, dia(-dias), true).map(p => ({ ...p, pago: p.vence < dataIso() })) : [],
     })),
+    avisos: [
+      { id: 'exemplo-aviso-1', texto: 'Ligar para o vidraceiro', vence: dia(1), feito: false },
+      { id: 'exemplo-aviso-2', texto: 'Renovar o alvará do muro', vence: dia(12), feito: false },
+    ],
     entradas: cada(ENTRADAS, (obraId, [dias, valor, tipo, descricao, recebido = true], i) => ({
       id: `${obraId}-e${i}`, obraId, valor, tipo, descricao, recebido, data: dia(-dias),
     })),

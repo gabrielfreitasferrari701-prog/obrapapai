@@ -2,7 +2,8 @@
 
 Site simples, feito para celular, para controlar o dinheiro de cada obra: o que saiu, o que entrou, o lucro e a meta.
 
-- **Avisos:** a primeira tela. Junta as contas de todas as obras: atrasadas, de hoje, de amanhã e dos próximos dias.
+- **Avisos:** a primeira tela. Junta as contas de todas as obras: atrasadas, de hoje, de amanhã e dos próximos dias. Também aceita avisos avulsos, com texto e dia.
+- **WhatsApp:** manda as contas e os avisos um dia antes e no dia, de manhã. Liga em Avisos > Avisos no WhatsApp.
 - **Início, Gastos e Gráficos:** o dia a dia. Lançar gasto, ver o total, as contas a pagar e para onde foi o dinheiro.
 - **Aba Lucro:** cada obra com local, cliente, entradas, lucro e meta, e a visão de todas juntas.
 - **Parcelado:** em quantas vezes, de que jeito e quando cai cada parcela. As que faltam aparecem em "Contas a pagar", mês a mês, com a compra de origem.
@@ -23,6 +24,13 @@ Site simples, feito para celular, para controlar o dinheiro de cada obra: o que 
 O acesso é por um código, guardado na variável `OBRA_CODIGO` do projeto no Vercel. O link de entrada é
 `https://SEU-SITE/#entrar=CODIGO`. Quem tem o link entra, então ele não deve ir para este repositório, que é público.
 Para trocar o acesso, mude a variável e publique de novo.
+
+## Avisos no WhatsApp
+
+O `vercel.json` chama `api/avisar.js` todo dia entre 6h e 7h (horário de Cuiabá), e de novo entre 7h e 8h, que só envia se a primeira
+tentativa falhou. O envio usa o [CallMeBot](https://www.callmebot.com/blog/free-api-whatsapp-messages/), gratuito e só para uso pessoal.
+O telefone e a chave são digitados no site e ficam no Blob privado (`whats.json`), nunca neste repositório.
+A variável `CRON_SECRET` do Vercel impede que outra pessoa dispare o envio.
 
 ## Mexer no projeto
 

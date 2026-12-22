@@ -3,17 +3,26 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { criarServico } from '../lib/servico.js';
+import { criarWhats } from '../lib/whats.js';
 
 const { headers: [{ headers: seguranca }] } = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url)));
 const m = new Map();
 let n = 0;
-const s = criarServico({ codigo: 'teste', armazem: {
+const armazem = {
   ler: async c => m.get(c) ?? null,
   lerArquivo: async c => m.get(c)?.texto ?? null,
   gravarSempre: async (c, texto) => { m.set(c, { texto, etag: String(++n) }); },
   gravarSeIgual: async (c, texto, etag) => (m.get(c)?.etag ?? null) === etag && !!m.set(c, { texto, etag: String(++n) }),
-} });
-const rotas = { 'GET /api/dados': s.lerDados, 'POST /api/dados': s.alterar, 'GET /api/foto': s.lerFoto, 'POST /api/foto': s.gravarFoto };
+};
+// O robô do WhatsApp aqui é de mentira: mostra a mensagem no terminal. A chave "errada" é recusada.
+const buscar = async url => {
+  const q = new URL(url).searchParams;
+  console.log(`[WhatsApp]\n${q.get('text')}`);
+  return new Response(q.get('apikey') === 'errada' ? 'APIKey is invalid' : 'Message queued.');
+};
+const s = criarServico({ codigo: 'teste', segredo: 'teste', armazem, whats: criarWhats({ armazem, buscar }) });
+const rotas = { 'GET /api/dados': s.lerDados, 'POST /api/dados': s.alterar, 'GET /api/foto': s.lerFoto, 'POST /api/foto': s.gravarFoto,
+  'GET /api/whats': s.verWhats, 'POST /api/whats': s.mudarWhats, 'GET /api/avisar': s.avisarDoDia };
 const tipos = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
 
 http.createServer(async (req, res) => {

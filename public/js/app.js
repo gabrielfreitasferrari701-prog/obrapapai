@@ -1,5 +1,5 @@
 import {
-  CATEGORIAS, ETAPAS, TIPOS_ENTRADA, FORMAS, nomeForma, nomeCategoria, nomeEtapa, nomeEntrada, lerValor, dinheiro, dinheiroCurto, paraCampo, dataIso, somarDias, somarMeses, dataBr, dividir, devendo, contasAPagar, separarAvisos, pagar,
+  CATEGORIAS, ETAPAS, TIPOS_ENTRADA, FORMAS, nomeForma, nomeCategoria, nomeEtapa, nomeEntrada, lerValor, dinheiro, dinheiroCurto, paraCampo, dataIso, somarDias, somarMeses, dataBr, dividir, devendo, contasAPagar, pendencias, separarAvisos, pagar,
   somar, maisNovos, agrupar, resumo, resumoObra, porMes, porLoja, planilha, textoWhats,
 } from './nucleo.js';
 import { criarNuvem } from './nuvem.js';
@@ -126,6 +126,10 @@ function linhaConta(c, hoje, comObra) {
     <button class="paguei" data-paguei="${g.id}" data-parcela="${c.i}">${icone('certo')}Paguei</button></div>`;
 }
 
+const linhaAviso = (a, hoje) => `<div class="conta"><button class="nome" data-aviso="${a.id}"><b>${esc(a.texto)}</b>
+    <small class="${a.vence < hoje ? 'atrasada' : ''}">${a.vence < hoje ? 'Era para ' + dataBr(a.vence) : a.vence === hoje ? 'Aviso para hoje' : `Aviso para ${diaSemana(a.vence)}, ${dataBr(a.vence)}`}</small></button>
+    <button class="paguei" data-feito="${a.id}">${icone('certo')}Feito</button></div>`;
+
 const linhaGasto = g => `
   <button class="gasto" data-gasto="${g.id}">
     <span class="bola">${icone(g.categoria)}</span>
@@ -154,7 +158,7 @@ function avisoRede() {
 
 function moldura(miolo, topo) {
   const o = obraAtual();
-  const urgentes = contasAPagar(nuvem.estado().gastos).filter(c => c.vence && c.vence <= dataIso()).length;
+  const urgentes = pendencias(nuvem.estado()).filter(c => c.vence && c.vence <= dataIso()).length;
   const aba = (n, i, t) => `<button data-ir="${n}" ${tela.nome === n || (n === 'inicio' && tela.nome === 'contas') ? 'aria-current="page"' : ''}>${icone(i)}<span>${t}</span></button>`;
   return `
     <header>${topo || `<button class="obra" data-ir="obras"><small>Obra</small><b>${esc(o.nome)}</b>${icone('trocar')}</button>`}</header>
@@ -162,7 +166,7 @@ function moldura(miolo, topo) {
     <main>${miolo}</main>
     <div class="rodape">
       ${tela.nome === 'lucro' ? `<button class="lancar verde-cheio" data-ir="entrada">${icone('mais')}Lançar entrada</button>` : `<button class="lancar" data-ir="lancar">${icone('mais')}Lançar gasto</button>`}
-      <nav aria-label="Telas">${aba('avisos', 'aviso', `Avisos${urgentes ? `<em class="conte" aria-label="${urgentes} para pagar já">${urgentes}</em>` : ''}`)}${aba('inicio', 'inicio', 'Início')}${aba('gastos', 'lista', 'Gastos')}${aba('graficos', 'grafico', 'Gráficos')}${aba('lucro', 'lucro', 'Lucro')}</nav>
+      <nav aria-label="Telas">${aba('avisos', 'aviso', `Avisos${urgentes ? `<em class="conte" aria-label="${urgentes} para ver hoje">${urgentes}</em>` : ''}`)}${aba('inicio', 'inicio', 'Início')}${aba('gastos', 'lista', 'Gastos')}${aba('graficos', 'grafico', 'Gráficos')}${aba('lucro', 'lucro', 'Lucro')}</nav>
     </div>`;
 }
 
@@ -195,24 +199,91 @@ const telas = {
     };
   },
 
-  // Junta as contas de todas as obras: é a primeira tela, para saber o que fazer hoje.
+  // Junta as contas e os avisos de todas as obras: é a primeira tela, para saber o que fazer hoje.
   avisos() {
-    const hoje = dataIso(), e = nuvem.estado(), contas = contasAPagar(e.gastos), g = separarAvisos(contas, hoje);
+    const hoje = dataIso(), e = nuvem.estado(), itens = pendencias(e), g = separarAvisos(itens, hoje);
     const receber = e.entradas.filter(x => !x.recebido && x.data <= somarDias(hoje, 7)).sort((a, b) => a.data.localeCompare(b.data));
     const ja = [...g.atrasadas, ...g.hoje];
-    const grupo = (titulo, l, classe = '') => (l.length ? `<section class="grupo-aviso ${classe}"><h2 class="mes"><span>${titulo}</span><span>${dinheiro(somar(l))}</span></h2>
-      <div class="contas">${l.map(c => linhaConta(c, hoje, true)).join('')}</div></section>` : '');
+    const linhas = l => `<div class="contas">${l.map(c => (c.aviso ? linhaAviso(c.aviso, hoje) : linhaConta(c, hoje, true))).join('')}</div>`;
+    const soma = l => (somar(l) ? dinheiro(somar(l)) : '');
+    const grupo = (titulo, l, classe = '') => (l.length ? `<section class="grupo-aviso ${classe}"><h2 class="mes"><span>${titulo}</span><span>${soma(l)}</span></h2>${linhas(l)}</section>` : '');
     const n = (q, um, varios) => (q === 1 ? '1 ' + um : `${q} ${varios}`);
-    const frases = [g.atrasadas.length && n(g.atrasadas.length, 'conta atrasada', 'contas atrasadas'), g.hoje.length && n(g.hoje.length, 'conta vence hoje', 'contas vencem hoje')].filter(Boolean);
-    const proxima = contas.find(c => c.vence);
+    const contas = l => l.filter(c => !c.aviso).length, lembretes = l => l.length - contas(l);
+    const frases = [contas(g.atrasadas) && n(contas(g.atrasadas), 'conta atrasada', 'contas atrasadas'), contas(g.hoje) && n(contas(g.hoje), 'conta vence hoje', 'contas vencem hoje'),
+      lembretes(ja) && n(lembretes(ja), 'aviso para ver', 'avisos para ver')].filter(Boolean);
+    const proxima = itens.find(c => c.vence);
     app.innerHTML = moldura(`
-      ${ja.length ? `<div class="situacao fora">${icone('alerta')}<div><b>${frases.join(' e ')}</b><p>Para pagar já: ${dinheiro(somar(ja))}</p></div></div>`
-        : `<div class="situacao dentro">${icone('certo')}<div><b>Nada para pagar hoje</b><p>${proxima ? `A próxima conta é ${proxima.vence === somarDias(hoje, 1) ? 'amanhã' : `${diaSemana(proxima.vence)}, ${dataBr(proxima.vence)}`}.` : contas.length ? 'As contas em aberto estão sem dia marcado.' : 'Quando lançar um gasto para pagar depois ou parcelado, ele aparece aqui.'}</p></div></div>`}
-      ${grupo('Atrasadas', g.atrasadas, 'urgente')}${grupo('Pagar hoje', g.hoje, 'urgente')}${grupo('Pagar amanhã', g.amanha)}${grupo('Nos próximos 7 dias', g.semana)}${grupo('Nos próximos 30 dias', g.mes)}
+      ${ja.length ? `<div class="situacao fora">${icone('alerta')}<div><b>${new Intl.ListFormat('pt-BR').format(frases)}</b>${somar(ja) ? `<p>Para pagar já: ${dinheiro(somar(ja))}</p>` : ''}</div></div>`
+        : `<div class="situacao dentro">${icone('certo')}<div><b>Nada para hoje</b><p>${proxima ? `${proxima.aviso ? 'O próximo aviso' : 'A próxima conta'} é ${proxima.vence === somarDias(hoje, 1) ? 'amanhã' : `${diaSemana(proxima.vence)}, ${dataBr(proxima.vence)}`}.` : itens.length ? 'As contas em aberto estão sem dia marcado.' : 'Quando lançar um gasto para pagar depois ou parcelado, ele aparece aqui.'}</p></div></div>`}
+      ${grupo('Atrasadas', g.atrasadas, 'urgente')}${grupo('Hoje', g.hoje, 'urgente')}${grupo('Amanhã', g.amanha)}${grupo('Nos próximos 7 dias', g.semana)}${grupo('Nos próximos 30 dias', g.mes)}
       ${g.semDia.length ? grupo('Sem dia marcado', g.semDia) + '<p class="ajuda">Toque na conta para dizer que dia vai pagar.</p>' : ''}
-      ${g.depois.length ? `<details><summary>Ver mais para frente: ${n(g.depois.length, 'conta', 'contas')}, ${dinheiro(somar(g.depois))}</summary><div class="contas">${g.depois.map(c => linhaConta(c, hoje, true)).join('')}</div></details>` : ''}
-      ${receber.length ? `<section class="grupo-aviso"><h2 class="mes"><span>Dinheiro para receber</span><span>${dinheiro(somar(receber))}</span></h2><div class="contas">${receber.map(x => linhaReceber(x, hoje, true)).join('')}</div></section>` : ''}`,
+      ${g.depois.length ? `<details><summary>Ver mais para frente: ${n(g.depois.length, 'item', 'itens')}${somar(g.depois) ? ', ' + soma(g.depois) : ''}</summary>${linhas(g.depois)}</details>` : ''}
+      <button class="claro" data-ir="aviso">Colocar um aviso</button>
+      ${receber.length ? `<section class="grupo-aviso"><h2 class="mes"><span>Dinheiro para receber</span><span>${dinheiro(somar(receber))}</span></h2><div class="contas">${receber.map(x => linhaReceber(x, hoje, true)).join('')}</div></section>` : ''}
+      ${MODO_EXEMPLO ? '' : '<button class="claro" data-ir="whats">Avisos no WhatsApp</button>'}`,
       `<div class="topo-avisos"><h1>Avisos</h1><span>${new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>`);
+  },
+
+  aviso() {
+    const antigo = tela.id && nuvem.estado().avisos.find(a => a.id === tela.id);
+    if (tela.id && !antigo) { tela = { nome: 'avisos' }; return desenhar(); }
+    app.innerHTML = `<header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>${antigo ? 'Mudar aviso' : 'Colocar aviso'}</h1></header>
+      <main><form novalidate autocomplete="off">
+        <label class="grande" for="texto">O que é para lembrar?</label>
+        <input id="texto" maxlength="120" placeholder="Ex.: Ligar para o eletricista" value="${esc(antigo?.texto)}">
+        <label class="grande" for="dia">Que dia?</label>
+        <input type="date" id="dia" max="2100-12-31" value="${antigo?.vence || ''}">
+        <p class="ajuda">Para conta com valor, use Lançar gasto e marque "Vou pagar depois". Ela já aparece nos avisos.</p>
+        <button class="principal">Salvar aviso</button>
+        ${antigo ? '<button type="button" class="apagar" data-apagar>Apagar este aviso</button>' : ''}</form></main>`;
+    $('form').onsubmit = ev => {
+      ev.preventDefault();
+      const aviso = { ...antigo, id: antigo?.id || novoId(), texto: $('#texto').value, vence: $('#dia').value };
+      if (!tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso }))) return;
+      voltar();
+      avisar(`Aviso salvo para ${dataBr(aviso.vence)}.`);
+    };
+    if (antigo) $('[data-apagar]').onclick = async () => {
+      if (!await perguntar('Apagar este aviso?', antigo.texto, 'Sim, apagar') || !tentar(() => nuvem.alterar({ tipo: 'aviso.apagar', id: antigo.id }))) return;
+      voltar();
+      avisar('Aviso apagado.', 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso: antigo })); desenhar(); });
+    };
+  },
+
+  async whats() {
+    const minha = tela;
+    app.innerHTML = `<header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>Avisos no WhatsApp</h1></header><main id="corpo"><p class="ajuda">Carregando...</p></main>`;
+    const pedir = async (pedido, certo) => {
+      const botoes = app.querySelectorAll('main button');
+      botoes.forEach(b => { b.disabled = true; });
+      try {
+        const s = await nuvem.whats(pedido);
+        if (tela !== minha) return;
+        pintar(s);
+        if (certo) avisar(certo);
+      } catch (e) {
+        if (tela !== minha) return;
+        if (!pedido) $('#corpo').innerHTML = `<p class="vazio">${esc(e.message)}</p>`;
+        else avisar(e.message);
+        botoes.forEach(b => { b.disabled = false; });
+      }
+    };
+    const pintar = s => {
+      if (s.ligado) {
+        $('#corpo').innerHTML = `<div class="situacao ${s.falhouHoje ? 'fora' : 'dentro'}">${icone(s.falhouHoje ? 'alerta' : 'certo')}<div><b>${s.falhouHoje ? 'O aviso de hoje não foi enviado' : 'Ligado'}</b><p>${s.falhouHoje ? 'Mande um teste para ver se o robô está funcionando.' : `Vai para o telefone com final ${s.final}.`}</p></div></div>
+          <p class="ajuda">A mensagem chega de manhã, um dia antes e no dia de cada conta ou aviso.</p>
+          <button class="principal" id="teste">Mandar um teste</button><button class="apagar" id="desligar">Desligar</button>`;
+        $('#teste').onclick = () => pedir({ acao: 'testar' }, 'Teste enviado. Olhe o WhatsApp.');
+        $('#desligar').onclick = async () => { if (await perguntar('Desligar os avisos no WhatsApp?', 'Eles continuam aparecendo aqui no site.', 'Sim, desligar')) pedir({ acao: 'desligar' }); };
+        return;
+      }
+      $('#corpo').innerHTML = `<p class="ajuda">A mensagem chega de manhã, um dia antes e no dia de cada conta ou aviso. Primeiro peça a chave ao robô CallMeBot, pelo WhatsApp que vai receber. O texto dos avisos passa por esse serviço gratuito.</p>
+        <form novalidate autocomplete="off"><label for="fone">Telefone com DDD</label><input id="fone" inputmode="tel" placeholder="Ex.: 65 99999-9999">
+          <label for="chave">Chave que o robô mandou (APIKEY)</label><input id="chave" autocapitalize="off" spellcheck="false">
+          <button class="principal">Ligar e mandar um teste</button></form>`;
+      $('form').onsubmit = ev => { ev.preventDefault(); pedir({ acao: 'ligar', telefone: $('#fone').value, chave: $('#chave').value }, 'Ligado. Olhe o WhatsApp.'); };
+    };
+    await pedir();
   },
 
   inicio() {
@@ -719,6 +790,12 @@ app.addEventListener('click', e => {
     if (!g || !tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto: pagar(g, i) }))) return;
     manter();
     avisar(`Pago: ${dinheiro(i < 0 ? g.valor : g.parcelas[i].valor)}`, 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto: g })); desenhar(); });
+  } else if (d.aviso) ir('aviso', { id: d.aviso });
+  else if (d.feito) {
+    const a = nuvem.estado().avisos.find(x => x.id === d.feito);
+    if (!a || !tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso: { ...a, feito: true } }))) return;
+    manter();
+    avisar('Aviso feito.', 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso: a })); desenhar(); });
   } else if ('whats' in d) open('https://wa.me/?text=' + encodeURIComponent(textoWhats(obraAtual(), gastosDaObra(), dataIso())), '_blank', 'noopener');
   else if ('planilha' in d || 'planilhaGeral' in d) {
     const e2 = nuvem.estado(), quais = d.planilhaGeral ? [obraAtual()] : 'planilhaGeral' in d ? e2.obras : [obraAtual()];

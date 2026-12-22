@@ -91,6 +91,16 @@ export function criarNuvem({ demo = null, avisar }) {
       } catch { semRede = true; }
       avisar('mudou');
     },
+    // Ligar o WhatsApp precisa de resposta na hora, então não entra na fila.
+    async whats(pedido) {
+      let r, corpo;
+      try {
+        r = await chamar('/api/whats', pedido && { method: 'POST', body: JSON.stringify(pedido) });
+        corpo = await r.json();
+      } catch { throw new Error('Não consegui falar com o servidor. Confira a internet.'); }
+      if (!r.ok) throw new Error(corpo.erro);
+      return corpo;
+    },
     async foto(id) {
       const local = demo ? fotosDemo.get(id) : fila.find(i => i.foto === id)?.dados;
       if (local) return local;

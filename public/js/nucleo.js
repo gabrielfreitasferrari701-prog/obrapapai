@@ -46,8 +46,8 @@ export const nomeEtapa = id => nomeEm(ETAPAS, id, 'Sem etapa');
 export const nomeForma = id => nomeEm(FORMAS, id, '');
 export const nomeEntrada = id => nomeEm(TIPOS_ENTRADA, id, 'Entrada');
 
-export const estadoVazio = () => ({ v: 1, obras: [], gastos: [], entradas: [] });
-// Dados gravados antes de existirem entradas continuam valendo.
+export const estadoVazio = () => ({ v: 1, obras: [], gastos: [], entradas: [], avisos: [] });
+// Dados gravados antes de existirem entradas ou avisos continuam valendo.
 export const completar = e => ({ ...estadoVazio(), ...e });
 
 // "1.234,56" -> 123456 centavos. Devolve null quando o texto não é um valor claro.
@@ -130,6 +130,14 @@ function limparEntrada(e, estado) {
     forma: FORMAS.some(([k]) => k === e.forma) ? e.forma : '' };
 }
 
+function limparAviso(a) {
+  exigir(ID.test(a?.id), 'Aviso inválido.');
+  const escrito = texto(a.texto, 120);
+  exigir(escrito, 'Escreva o que é para lembrar.');
+  exigir(dataValida(a.vence), 'Escolha o dia do aviso.');
+  return { id: a.id, texto: escrito, vence: a.vence, feito: !!a.feito };
+}
+
 function limparGasto(g, estado) {
   exigir(ID.test(g?.id), 'Gasto inválido.');
   exigir(estado.obras.some(o => o.id === g.obraId), 'Obra não encontrada.');
@@ -178,6 +186,22 @@ export const contasAPagar = gastos => gastos.flatMap(g => (g.parcelas?.length
   : [{ g, i: -1, valor: g.valor, vence: g.vence, pago: g.pago }])).filter(c => !c.pago)
   .sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
 
+// Contas e avisos que ainda não foram resolvidos, juntos, em ordem de dia.
+export const pendencias = estado => [
+  ...contasAPagar(estado.gastos),
+  ...estado.avisos.filter(a => !a.feito).map(a => ({ aviso: a, valor: 0, vence: a.vence })),
+].sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
+
+// Mensagem do WhatsApp com o que cai hoje e amanhã. Vazia quando não há nada.
+export function avisoDoDia(estado, hoje) {
+  const g = separarAvisos(pendencias(estado), hoje), MAXIMO = 8;
+  const linha = c => (c.aviso ? `- ${c.aviso.texto}`
+    : `- Pagar ${dinheiro(c.valor)}: ${c.g.descricao || nomeCategoria(c.g.categoria)}${c.i >= 0 ? ` (parcela ${c.i + 1} de ${c.g.parcelas.length})` : ''}`);
+  const parte = (titulo, dia, l) => (l.length
+    ? [`*${titulo}, ${dataBr(dia).slice(0, 5)}*\n${l.slice(0, MAXIMO).map(linha).join('\n')}${l.length > MAXIMO ? `\n- E mais ${l.length - MAXIMO}. Veja no site.` : ''}`] : []);
+  return [...parte('Hoje', hoje, g.hoje), ...parte('Amanhã', somarDias(hoje, 1), g.amanha)].join('\n\n');
+}
+
 // Separa as contas pelo que a pessoa precisa fazer agora. Recebe a lista já em ordem de dia.
 export function separarAvisos(contas, hoje) {
   const amanha = somarDias(hoje, 1), semana = somarDias(hoje, 7), mes = somarDias(hoje, 30);
@@ -209,6 +233,8 @@ export function aplicar(estado, op) {
     case 'gasto.apagar': return { ...estado, gastos: estado.gastos.filter(g => g.id !== op.id) };
     case 'entrada.salvar': return { ...estado, entradas: gravar(estado.entradas, limparEntrada(op.entrada, estado)) };
     case 'entrada.apagar': return { ...estado, entradas: estado.entradas.filter(e => e.id !== op.id) };
+    case 'aviso.salvar': return { ...estado, avisos: gravar(estado.avisos, limparAviso(op.aviso)) };
+    case 'aviso.apagar': return { ...estado, avisos: estado.avisos.filter(a => a.id !== op.id) };
     default: throw new Error('Alteração desconhecida.');
   }
 }

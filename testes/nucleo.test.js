@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as N from '../public/js/nucleo.js';
 import { criarServico } from '../lib/servico.js';
+import { criarWhats, lerContato } from '../lib/whats.js';
 
 const obra = { id: 'obra-001', nome: 'Casa', orcamento: 100000 };
 const gasto = (x = {}) => ({ id: 'gasto-001', obraId: 'obra-001', valor: 35000, categoria: 'material', data: '2026-12-20', ...x });
@@ -138,4 +139,64 @@ test('foto: só aceita JPEG', async () => {
   assert.equal((await env(Buffer.from([0xff, 0xd8, 1]))).status, 200);
   assert.equal((await env(Buffer.from('<svg>'))).status, 400);
   assert.equal((await env(Buffer.from([0xff, 0xd8]), '../dados')).status, 400);
+});
+
+const comAvisos = () => {
+  let e = comObra({}, [{ valor: 100000, descricao: 'Telha', parcelas: N.dividir(100000, 2, '2026-12-30') }]);
+  e = N.aplicar(e, { tipo: 'aviso.salvar', aviso: { id: 'aviso-01', texto: 'Ligar para o vidraceiro', vence: '2026-12-30' } });
+  return N.aplicar(e, { tipo: 'aviso.salvar', aviso: { id: 'aviso-02', texto: 'Já resolvido', vence: '2026-12-30', feito: true } });
+};
+
+test('WhatsApp avisa na véspera e no dia, e só o que falta', () => {
+  const e = comAvisos();
+  assert.equal(N.avisoDoDia(e, '2026-12-28'), '');
+  const vespera = N.avisoDoDia(e, '2026-12-29'), dia = N.avisoDoDia(e, '2026-12-30');
+  assert.match(vespera, /^\*Amanhã, 30\/12\*/); assert.match(dia, /^\*Hoje, 30\/12\*/);
+  for (const t of [vespera, dia]) {
+    assert.match(t, /Pagar R\$\s500,00: Telha \(parcela 1 de 2\)/); assert.match(t, /Ligar para o vidraceiro/); assert.doesNotMatch(t, /resolvido/);
+  }
+  assert.equal(N.avisoDoDia(e, '2026-12-31'), '');
+  assert.throws(() => N.aplicar(e, { tipo: 'aviso.salvar', aviso: { id: 'aviso-03', texto: ' ', vence: '2026-12-30' } }));
+  assert.throws(() => N.aplicar(e, { tipo: 'aviso.salvar', aviso: { id: 'aviso-03', texto: 'x', vence: '' } }));
+});
+
+test('WhatsApp: manda uma vez por dia, tenta de novo se falhar e usa o dia de Cuiabá', async () => {
+  const a = memoria(), enviados = []; let resposta = 'Message queued', hora = new Date('2026-12-30T02:00:00Z'); // ainda 29 em Cuiabá
+  const w = criarWhats({ armazem: a, agora: () => hora, buscar: async u => { enviados.push(new URL(u).searchParams); return new Response(resposta); } });
+  const e = comAvisos();
+  assert.equal(await w.mandarDoDia(e), 'desligado');
+  resposta = 'APIKey is invalid';
+  await assert.rejects(w.ligar({ telefone: '65 99999-0000', chave: '123456' }), /não aceitou/);
+  assert.equal((await w.situacao()).ligado, false);
+  resposta = 'Message queued';
+  await w.ligar({ telefone: '65 99999-0000', chave: '123456' });
+  assert.deepEqual(await w.situacao(), { ligado: true, final: '0000', falhouHoje: false });
+  assert.equal(enviados.at(-1).get('phone'), '+5565999990000');
+  resposta = 'APIKey is invalid';
+  await assert.rejects(w.mandarDoDia(e));
+  assert.equal((await w.situacao()).falhouHoje, true);
+  resposta = 'Message queued';
+  const antes = enviados.length;
+  const juntos = await Promise.all([w.mandarDoDia(e), w.mandarDoDia(e)]);
+  assert.equal(juntos.filter(r => r === 'enviado').length, 1); assert.equal(enviados.length, antes + 1);
+  assert.match(enviados.at(-1).get('text'), /Amanhã, 30/);
+  assert.equal(await w.mandarDoDia(e), 'já enviado');
+  hora = new Date('2026-12-30T10:20:00Z');
+  assert.equal(await w.mandarDoDia(e), 'enviado'); assert.match(enviados.at(-1).get('text'), /Hoje, 30/);
+  await w.desligar();
+  assert.equal(await w.mandarDoDia(e), 'desligado');
+  assert.throws(() => lerContato({ telefone: '9999', chave: '123456' })); assert.throws(() => lerContato({ telefone: '65999990000', chave: 'a&b=c' }));
+});
+
+test('o envio do dia só roda com o segredo, e o site nunca devolve telefone ou chave', async () => {
+  const a = memoria(), whats = criarWhats({ armazem: a, buscar: async () => new Response('Message queued') });
+  const s = criarServico({ armazem: a, codigo: 'segredo', segredo: 'relogio', whats });
+  const chamar = (serv, auth) => serv.avisarDoDia(new Request('http://x/api/avisar', { headers: auth ? { authorization: auth } : {} }));
+  assert.equal((await chamar(s)).status, 401); assert.equal((await chamar(s, 'Bearer undefined')).status, 401);
+  assert.equal((await chamar(criarServico({ armazem: a, whats }), 'Bearer undefined')).status, 401);
+  assert.equal((await chamar(s, 'Bearer relogio')).status, 200);
+  assert.equal((await s.mudarWhats(pedir({ acao: 'ligar' }, 'errado'))).status, 401);
+  assert.equal((await s.mudarWhats(pedir({ acao: 'mandarDoDia' }))).status, 400);
+  const r = await (await s.mudarWhats(pedir({ acao: 'ligar', telefone: '65999990000', chave: 'chave777' }))).text();
+  assert.doesNotMatch(r, /chave777|99999/);
 });

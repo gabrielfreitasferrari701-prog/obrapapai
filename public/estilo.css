@@ -251,3 +251,6 @@ tbody tr { border-top: 1px solid var(--linha); }
   .parcela { grid-template-columns: 2rem 1fr; }
   .parcela > :not(b) { grid-column: 2; }
 }
+/* A faixa de aviso não atrapalha o toque no que está embaixo dela. */
+#aviso { pointer-events: none; }
+#aviso.visivel button { pointer-events: auto; }
