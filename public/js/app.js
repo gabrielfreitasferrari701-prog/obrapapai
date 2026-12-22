@@ -1,5 +1,5 @@
 import {
-  CATEGORIAS, ETAPAS, TIPOS_ENTRADA, FORMAS, nomeForma, nomeCategoria, nomeEtapa, nomeEntrada, lerValor, dinheiro, dinheiroCurto, paraCampo, dataIso, somarDias, somarMeses, dataBr, dividir, devendo, contasAPagar, pendencias, separarAvisos, pagar,
+  CATEGORIAS, ETAPAS, TIPOS_ENTRADA, FORMAS, nomeForma, nomeCategoria, nomeEtapa, nomeEntrada, lerValor, SEM_DATA, dinheiro, dinheiroCurto, paraCampo, dataIso, somarDias, somarMeses, dataBr, dividir, devendo, contasAPagar, pendencias, separarAvisos, pagar,
   somar, maisNovos, agrupar, resumo, resumoObra, porMes, porLoja, planilha, textoWhats,
 } from './nucleo.js';
 import { criarNuvem } from './nuvem.js';
@@ -96,10 +96,15 @@ function tentar(fn) {
 
 /* ---------- Pedaços ---------- */
 const quando = iso => {
+  if (!iso) return SEM_DATA;
   const hoje = dataIso();
   return iso === hoje ? 'Hoje' : iso === somarDias(hoje, -1) ? 'Ontem' : dataBr(iso);
 };
+// Gastos sem data formam um grupo próprio, para não cair num mês errado.
+const SEM = 'sem';
+const mesDe = g => g.data.slice(0, 7) || SEM;
 const nomeMes = (mes, curto) => {
+  if (mes === SEM) return SEM_DATA;
   const [a, m] = mes.split('-').map(Number);
   const s = new Date(a, m - 1, 1).toLocaleDateString('pt-BR', curto ? { month: 'short' } : { month: 'long', year: 'numeric' }).replace('.', '');
   return s[0].toUpperCase() + s.slice(1);
@@ -334,17 +339,17 @@ const telas = {
     const plano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const pintar = () => {
       const q = plano(filtro.busca.trim());
-      const lista = todos.filter(g => (!filtro.categoria || g.categoria === filtro.categoria) && (!filtro.mes || g.data.startsWith(filtro.mes)) &&
+      const lista = todos.filter(g => (!filtro.categoria || g.categoria === filtro.categoria) && (!filtro.mes || mesDe(g) === filtro.mes) &&
         (!filtro.soAPagar || !g.pago) && (!q || plano(`${g.descricao} ${g.loja} ${nomeCategoria(g.categoria)} ${nomeEtapa(g.etapa)}`).includes(q)));
-      const meses = [...new Set(lista.map(g => g.data.slice(0, 7)))];
+      const meses = [...new Set(lista.map(mesDe))];
       $('#lista').innerHTML = `<p class="soma"><span>${lista.length === 1 ? '1 gasto' : lista.length + ' gastos'}</span><b>${dinheiro(filtro.soAPagar ? lista.reduce((t, g) => t + devendo(g), 0) : somar(lista))}</b></p>` +
         (lista.length ? meses.map(m => {
-          const doMes = lista.filter(g => g.data.startsWith(m));
+          const doMes = lista.filter(g => mesDe(g) === m);
           return `<h2 class="mes"><span>${nomeMes(m)}</span><span>${dinheiro(filtro.soAPagar ? doMes.reduce((t, g) => t + devendo(g), 0) : somar(doMes))}</span></h2>${doMes.map(linhaGasto).join('')}`;
         }).join('') : '<p class="vazio">Nenhum gasto aqui.</p>');
     };
     const opc = (v, t, atual) => `<option value="${v}" ${v === atual ? 'selected' : ''}>${esc(t)}</option>`;
-    const meses = [...new Set([...todos.map(g => g.data.slice(0, 7)), ...(filtro.mes ? [filtro.mes] : [])])];
+    const meses = [...new Set([...todos.map(mesDe), ...(filtro.mes ? [filtro.mes] : [])])];
     app.innerHTML = moldura(`<h1 class="titulo">Gastos</h1>
       <div class="filtros"><input id="busca" type="search" placeholder="Procurar" aria-label="Procurar" value="${esc(filtro.busca)}">
         <select id="fcat" aria-label="Com o quê">${opc('', 'Todos os tipos', filtro.categoria)}${CATEGORIAS.map(([k, t]) => opc(k, t, filtro.categoria)).join('')}</select>
@@ -363,20 +368,22 @@ const telas = {
     const hoje = dataIso(), todos = gastosDaObra();
     const desde = { tudo: '', mes: hoje.slice(0, 8) + '01', d30: somarDias(hoje, -29) }[periodo];
     const lista = todos.filter(g => g.data >= desde && (!desde || g.data <= hoje));
-    const total = somar(lista), meses = porMes(todos, hoje), maior = Math.max(...meses.map(m => m.total), 1);
+    const total = somar(lista), meses = porMes(todos, hoje), maior = Math.max(...meses.map(m => m.total), 1), semData = somar(todos.filter(g => !g.data));
     const etapas = agrupar(lista, g => g.etapa), lojas = porLoja(lista).slice(0, 5);
     const chip = (v, t) => `<button data-periodo="${v}" aria-pressed="${periodo === v}">${t}</button>`;
     app.innerHTML = moldura(`<h1 class="titulo">Gráficos</h1>
       ${!todos.length ? '<p class="vazio">Os gráficos aparecem depois do primeiro gasto.</p>' : `
-      <section><h2>Gasto por mês</h2><p class="ajuda">Toque num mês para ver os gastos dele.</p>
+      <section><h2>Gasto por mês</h2>${meses.every(m => !m.total) && semData ? '<p class="ajuda">Nenhum gasto com data nos últimos 6 meses.</p>' : `<p class="ajuda">Toque num mês para ver os gastos dele.</p>
         <div class="colunas">${meses.map(m => `<button data-mes="${m.mes}" aria-label="${nomeMes(m.mes)}: ${dinheiro(m.total)}">
-          <span class="topo">${m.total ? dinheiroCurto(m.total) : ''}</span><i style="height:${m.total ? Math.max(2, (m.total * 150) / maior) : 0}px"></i><span class="pe">${nomeMes(m.mes, true)}</span></button>`).join('')}</div></section>
+          <span class="topo">${m.total ? dinheiroCurto(m.total) : ''}</span><i style="height:${m.total ? Math.max(2, (m.total * 150) / maior) : 0}px"></i><span class="pe">${nomeMes(m.mes, true)}</span></button>`).join('')}</div>`}
+        ${semData ? `<button class="claro" data-mes="${SEM}">Sem data: ${dinheiro(semData)}</button>` : ''}</section>
       <div class="periodo" role="group" aria-label="Período">${chip('tudo', 'Obra toda')}${chip('mes', 'Este mês')}${chip('d30', '30 dias')}</div>
       <p class="soma"><span>Total</span><b>${dinheiro(total)}</b></p>
       ${lista.length ? `<section><h2>Com o que foi</h2>${barras(agrupar(lista, g => g.categoria), x => nomeCategoria(x.id), total)}</section>
         ${etapas.some(e => e.id) ? `<section><h2>Por etapa da obra</h2>${barras(etapas, x => nomeEtapa(x.id), total)}</section>` : ''}
         ${lojas.length ? `<section><h2>Quem mais recebeu</h2>${barras(lojas, x => x.nome, total)}</section>` : ''}`
-        : '<p class="vazio">Nenhum gasto nesse período.</p>'}`}`);
+        : '<p class="vazio">Nenhum gasto nesse período.</p>'}
+      ${semData && desde ? '<p class="ajuda">Os gastos sem data só entram em Obra toda.</p>' : ''}`}`);
   },
 
   lancar() {
@@ -404,7 +411,8 @@ const telas = {
         <fieldset><legend>Quando?</legend><div class="opcoes">
           <label><input type="radio" name="dia" value="${hoje}" ${g.data === hoje ? 'checked' : ''}><span>Hoje</span></label>
           <label><input type="radio" name="dia" value="${ontem}" ${g.data === ontem ? 'checked' : ''}><span>Ontem</span></label>
-          <label><input type="radio" name="dia" value="outro" ${g.data !== hoje && g.data !== ontem ? 'checked' : ''}><span>Outro dia</span></label></div>
+          <label><input type="radio" name="dia" value="outro" ${g.data && g.data !== hoje && g.data !== ontem ? 'checked' : ''}><span>Outro dia</span></label>
+          <label><input type="radio" name="dia" value="" ${g.data ? '' : 'checked'}><span>Não sei</span></label></div>
           <input type="date" id="data" aria-label="Dia do gasto" value="${g.data}" max="2100-12-31"></fieldset>
         <fieldset><legend>Já pagou?</legend><div class="opcoes">
           <label><input type="radio" name="pago" value="sim" ${g.pago && !g.parcelas?.length ? 'checked' : ''}><span>Já paguei</span></label>
@@ -454,6 +462,7 @@ const telas = {
       if (!categoria) { avisar('Escolha com o que foi o gasto.'); return $('.tipos').scrollIntoView({ block: 'center', behavior: 'smooth' }); }
       const pago = marcado('pago') === 'sim', parcelado = marcado('pago') === 'parcelado';
       if (parcelado && !parcelas.confere()) return;
+      if (marcado('dia') === 'outro' && !$('#data').value) { avisar('Escolha o dia do gasto, ou toque em Não sei.'); return $('#data').focus(); }
       const gasto = { ...g, obraId: $('#qual')?.value || g.obraId, valor, categoria, pago, descricao: $('#descricao').value, loja: $('#loja').value, etapa: $('#etapa').value,
         data: marcado('dia') === 'outro' ? $('#data').value : marcado('dia'), vence: marcado('pago') === 'nao' ? $('#vence').value : '', forma: pago ? '' : marcado('forma') || '',
         parcelas: parcelado ? parcelas.ler() : [], foto: fotoNova?.id || g.foto };
@@ -574,6 +583,7 @@ const telas = {
       <form autocomplete="off"><label for="nome">Nome da obra</label><input id="nome" maxlength="60" placeholder="Ex.: Casa da rua 7" value="${esc(antiga?.nome)}">
         ${completo ? `<label for="local">Onde fica? <em>se quiser</em></label><input id="local" maxlength="80" placeholder="Ex.: Rua 7, 120, Centro" value="${esc(antiga?.local)}">
         <label for="cliente">Cliente <em>se quiser</em></label><input id="cliente" maxlength="60" placeholder="Ex.: Antônio" value="${esc(antiga?.cliente)}">
+        <label for="inicio">Quando começou? <em>se quiser</em></label><input type="date" id="inicio" max="2100-12-31" value="${antiga?.inicio || ''}">
         <label for="contrato">Quanto vai receber pela obra? <em>se souber</em></label>
         <div class="valor menor"><span>R$</span><input id="contrato" inputmode="decimal" placeholder="0" value="${paraCampo(antiga?.contrato)}"></div>` : ''}
         <label for="orc">Quanto pretende gastar no total? <em>se quiser</em></label>
@@ -598,7 +608,7 @@ const telas = {
       const orcamento = lido('#orc'), contrato = lido('#contrato');
       if (orcamento === null || contrato === null) return avisar('Não entendi o valor. Digite assim: 50000');
       const obra = { ...antiga, id: antiga?.id || novoId(), nome: $('#nome').value, orcamento, terminada: !!$('#fim')?.checked,
-        ...(completo && { local: $('#local').value, cliente: $('#cliente').value, contrato }) };
+        ...(completo && { local: $('#local').value, cliente: $('#cliente').value, inicio: $('#inicio').value, contrato }) };
       if (!tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra }))) return;
       if (completo) { guardarObra(obra.id); ir('lucro'); } else escolherObra(obra.id);
     };
@@ -699,9 +709,11 @@ function lucroDaObra(e, o, hoje) {
   const maior = Math.max(...saiu.map(m => m.total), ...entrou.map(m => m.total));
   const barra = (m, qual) => `<i class="${qual}" style="height:${m.total ? Math.max(2, (m.total * 140) / maior) : 0}px"></i>`;
   const nome = x => esc(x.descricao || nomeEntrada(x.tipo));
+  const semData = somar(e.gastos.filter(g => g.obraId === o.id && !g.data));
   const falta = [!o.contrato && 'quanto vai receber', !o.orcamento && 'quanto pode gastar'].filter(Boolean);
   return `
     ${o.local ? `<a class="local" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.local)}" target="_blank" rel="noopener">${icone('local')}<span>${esc(o.local)}</span></a>` : ''}
+    ${o.inicio ? `<p class="ajuda">Começou em ${dataBr(o.inicio)}</p>` : ''}
     <section class="total"><h1>${o.terminada ? 'Lucro da obra' : 'Lucro que pode vir'}</h1>
       ${r.lucro === null ? '<p>Preencha quanto vai receber pela obra para ver o lucro.</p>' : `<strong class="${cor(r.lucro)}">${dinheiro(r.lucro)}</strong>
         <p class="ajuda">${o.terminada ? 'O que recebeu e vai receber, menos o que gastou.' : !o.orcamento ? 'Conta só o que já gastou. Diminui a cada gasto novo.' : r.gasto > o.orcamento ? 'Se não gastar mais nada daqui para a frente.' : 'Se gastar até o limite. Gastando menos, sobra mais.'}</p>`}</section>
@@ -717,7 +729,8 @@ function lucroDaObra(e, o, hoje) {
     ${maior ? `<section><h2>Entrou e saiu por mês</h2><p class="chaves"><span><i class="entrou"></i>Entrou</span><span><i></i>Saiu</span></p>
       <div class="duplas">${saiu.map((m, i) => `<div><span>${barra(entrou[i], 'entrou')}${barra(m, 'saiu')}</span><b>${nomeMes(m.mes, true)}</b></div>`).join('')}</div>
       <details><summary>Ver os valores de cada mês</summary><table><thead><tr><th>Mês</th><th>Entrou</th><th>Saiu</th></tr></thead><tbody>${saiu.map((m, i) =>
-        `<tr><th>${nomeMes(m.mes, true)}</th><td>${dinheiro(entrou[i].total)}</td><td>${dinheiro(m.total)}</td></tr>`).join('')}</tbody></table></details></section>` : ''}
+        `<tr><th>${nomeMes(m.mes, true)}</th><td>${dinheiro(entrou[i].total)}</td><td>${dinheiro(m.total)}</td></tr>`).join('')}</tbody></table></details>
+      ${semData ? `<p class="ajuda">Fora daqui: ${dinheiro(semData)} em gastos sem data.</p>` : ''}</section>` : ''}
     <section><h2>Entradas</h2>${recebidas.length ? recebidas.map(x => `<button class="gasto" data-entrada="${x.id}"><span class="meio"><b>${nome(x)}</b><small>${[quando(x.data), nomeForma(x.forma)].filter(Boolean).join(' · ')}</small></span>
       <span class="fim"><b class="verde">+ ${dinheiro(x.valor)}</b></span></button>`).join('') : '<p class="ajuda">Nenhum dinheiro recebido ainda. Toque em Lançar entrada.</p>'}</section>
     <button class="claro" data-completar="${o.id}">Mudar local e valores da obra</button>

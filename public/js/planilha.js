@@ -1,5 +1,5 @@
 // Planilha ao vivo: lê do servidor tudo que foi lançado, de qualquer aparelho. Só mostra, não muda nada.
-import { abasPlanilha, completar, dinheiro, dataBr, somar, devendo } from './nucleo.js';
+import { abasPlanilha, completar, dinheiro, dataBr, SEM_DATA, somar, devendo } from './nucleo.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -33,7 +33,7 @@ const vigia = new IntersectionObserver(vistas => {
 /* ---------- Tabela ---------- */
 function celula(v, { tipo }) {
   if (tipo === 'dinheiro') return `<td class="dinheiro">${v === '' ? '' : dinheiro(v)}</td>`;
-  if (tipo === 'data') return `<td>${dataBr(v)}</td>`;
+  if (tipo === 'data') return `<td>${dataBr(v) || SEM_DATA}</td>`;
   if (tipo === 'foto') return v ? `<td class="foto"><button type="button" data-foto="${esc(v)}">Abrindo…</button></td>` : '<td></td>';
   return `<td class="${String(v).length > 30 ? 'longo' : ''}">${esc(v)}</td>`;
 }

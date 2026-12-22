@@ -229,3 +229,24 @@ test('planilha do Google: chave só de leitura, com foto, e nada sem ela', async
   // sem código configurado nada abre
   assert.equal((await criarServico({ armazem: a }).planilha(new Request('http://x/api/planilha?chave='))).status, 401);
 });
+
+test('gasto sem data: entra no total e fica fora dos meses', () => {
+  const e = comObra({ inicio: '2025-06-01' }, [{ data: '', valor: 7000 }, { data: '2026-12-20', valor: 3000 }], []);
+  assert.equal(e.obras[0].inicio, '2025-06-01');
+  assert.deepEqual(N.maisNovos(e.gastos).map(g => g.data), ['2026-12-20', '']);
+  const r = N.resumo(e.gastos, 0, '2026-12-22');
+  assert.equal(r.total, 10000); assert.equal(r.pago, 10000); assert.equal(r.mes, 3000);
+  assert.equal(N.porMes(e.gastos, '2026-12-22').reduce((t, m) => t + m.total, 0), 3000);
+  assert.match(N.planilha(e, e.obras), /"Sem data"/);
+  assert.match(N.csvGoogle(N.abasPlanilha(e)[0], x => x), /"Sem data"/);
+  assert.equal(N.avisoDoDia(e, '2026-12-22'), '');
+  assert.throws(() => comObra({}, [{ data: '2026-02-31' }], []), /Data inválida/);
+});
+
+test('lote: entra tudo ou nada, e repetir não duplica', () => {
+  const e = comObra({}), itens = [1, 2, 3].map(i => ({ tipo: 'gasto.salvar', gasto: gasto({ id: 'caderno-' + i, valor: i * 100, data: '' }) }));
+  const uma = N.aplicar(e, { tipo: 'lote', itens }), duas = N.aplicar(uma, { tipo: 'lote', itens });
+  assert.equal(N.somar(duas.gastos), 600); assert.equal(duas.gastos.length, 3);
+  assert.throws(() => N.aplicar(e, { tipo: 'lote', itens: [...itens, { tipo: 'gasto.salvar', gasto: gasto({ valor: 0 }) }] }));
+  assert.throws(() => N.aplicar(e, { tipo: 'lote', itens: [{ tipo: 'lote', itens: [] }] }), /inválida/);
+});

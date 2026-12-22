@@ -83,6 +83,7 @@ export function somarMeses(iso, n) {
   const ultimo = new Date(a, m + n, 0, 12).getDate();
   return dataIso(new Date(a, m - 1 + n, Math.min(d, ultimo), 12));
 }
+export const SEM_DATA = 'Sem data';
 export const dataBr = iso => String(iso || '').split('-').reverse().join('/');
 
 /* ---------- Alterações ---------- */
@@ -111,11 +112,12 @@ function limparObra(o, estado) {
   exigir(nome, 'Escreva o nome da obra.');
   const pronto = Number(o.pronto || 0);
   exigir(Number.isInteger(pronto) && pronto >= 0 && pronto <= 100, 'Andamento inválido.');
+  exigir(!o.inicio || dataValida(o.inicio), 'Dia de começo inválido.');
   return {
     id: o.id, nome, local: texto(o.local, 80), cliente: texto(o.cliente, 60),
     contrato: valorOpcional(o.contrato, 'Valor a receber inválido.'),
     orcamento: valorOpcional(o.orcamento, 'Limite de gasto inválido.'),
-    pronto, terminada: !!o.terminada,
+    pronto, inicio: o.inicio || '', terminada: !!o.terminada,
   };
 }
 
@@ -143,13 +145,14 @@ function limparGasto(g, estado) {
   exigir(estado.obras.some(o => o.id === g.obraId), 'Obra não encontrada.');
   exigir(Number.isSafeInteger(g.valor) && g.valor > 0 && g.valor <= VALOR_MAXIMO, 'Digite o valor do gasto.');
   exigir(CATEGORIAS.some(([k]) => k === g.categoria), 'Escolha com o que foi o gasto.');
-  exigir(dataValida(g.data), 'Data inválida.');
+  // Gasto antigo, do caderno, pode não ter dia: fica vazio e aparece como "Sem data".
+  exigir(!g.data || dataValida(g.data), 'Data inválida.');
   const parcelas = limparParcelas(g.parcelas, g.valor), aberta = parcelas.find(p => !p.pago);
   const pago = parcelas.length ? !aberta : g.pago !== false;
   exigir(pago || !g.vence || dataValida(g.vence), 'Data para pagar inválida.');
   exigir(!g.foto || ID.test(g.foto), 'Foto inválida.');
   return {
-    id: g.id, obraId: g.obraId, valor: g.valor, categoria: g.categoria, data: g.data,
+    id: g.id, obraId: g.obraId, valor: g.valor, categoria: g.categoria, data: g.data || '',
     descricao: texto(g.descricao, 120), loja: texto(g.loja, 60),
     etapa: ETAPAS.some(([k]) => k === g.etapa) ? g.etapa : '',
     pago, vence: pago ? '' : aberta?.vence || g.vence || '', parcelas,
@@ -235,6 +238,10 @@ export function aplicar(estado, op) {
     case 'entrada.apagar': return { ...estado, entradas: estado.entradas.filter(e => e.id !== op.id) };
     case 'aviso.salvar': return { ...estado, avisos: gravar(estado.avisos, limparAviso(op.aviso)) };
     case 'aviso.apagar': return { ...estado, avisos: estado.avisos.filter(a => a.id !== op.id) };
+    // Várias alterações de uma vez, como as páginas de um caderno: ou entram todas, ou nenhuma.
+    case 'lote':
+      exigir(Array.isArray(op.itens) && op.itens.length <= 1000 && op.itens.every(i => i?.tipo !== 'lote'), 'Lista de alterações inválida.');
+      return op.itens.reduce(aplicar, estado);
     default: throw new Error('Alteração desconhecida.');
   }
 }
@@ -242,6 +249,7 @@ export function aplicar(estado, op) {
 /* ---------- Contas ---------- */
 
 export const somar = lista => lista.reduce((t, g) => t + g.valor, 0);
+// Gasto sem data vai para o fim.
 export const maisNovos = lista => [...lista].sort((a, b) => b.data.localeCompare(a.data));
 
 export function agrupar(lista, chave) {
@@ -316,7 +324,7 @@ export function planilha(estado, obras) {
   const obra = id => obras.find(o => o.id === id);
   const valor = c => (c / 100).toFixed(2).replace('.', ',');
   const linhas = maisNovos([...estado.gastos, ...estado.entradas].filter(x => obra(x.obraId))).map(x => {
-    const o = obra(x.obraId), base = [dataBr(x.data), o.nome, o.local];
+    const o = obra(x.obraId), base = [dataBr(x.data) || SEM_DATA, o.nome, o.local];
     return x.tipo
       ? [...base, 'Entrou', valor(x.valor), nomeEntrada(x.tipo), x.descricao, '', '', nomeForma(x.forma), x.recebido ? 'Recebido' : 'Falta receber', valor(x.recebido ? 0 : x.valor), '']
       : [...base, 'Saiu', valor(x.valor), nomeCategoria(x.categoria), x.descricao, x.loja, x.etapa ? nomeEtapa(x.etapa) : '', nomeForma(x.forma),
@@ -355,6 +363,7 @@ export function abasPlanilha(estado) {
 // Formato que o IMPORTDATA do Google entende numa planilha em português.
 export function csvGoogle({ colunas, linhas }, enderecoFoto) {
   const cel = (v, tipo) => {
+    if (tipo === 'data') v ||= SEM_DATA;
     if (v === '' || v === null || v === undefined) return '';
     if (tipo === 'dinheiro') v = (v / 100).toFixed(2).replace('.', ',');
     if (tipo === 'foto') v = enderecoFoto(v);
