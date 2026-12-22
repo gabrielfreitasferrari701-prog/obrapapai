@@ -1,11 +1,11 @@
 // Conversa com o servidor. O que não consegue enviar fica guardado no celular e vai quando a internet voltar.
-import { aplicar, estadoVazio } from './nucleo.js';
+import { aplicar, completar, estadoVazio } from './nucleo.js';
 
 const CHAVE = 'obra.codigo', DADOS = 'obra.dados', FILA = 'obra.fila';
 const lerLocal = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
 
 export function criarNuvem({ demo = null, avisar }) {
-  let base = demo || lerLocal(DADOS, estadoVazio());
+  let base = completar(demo || lerLocal(DADOS, estadoVazio()));
   let fila = demo ? [] : lerLocal(FILA, []);
   let enviando = false, semRede = false;
   const fotosDemo = new Map();
@@ -40,7 +40,7 @@ export function criarNuvem({ demo = null, avisar }) {
         if (r.status >= 500 || r.status === 429) throw new Error('servidor');
         const corpo = await r.json();
         fila.shift();
-        if (r.ok && item.op) base = corpo;
+        if (r.ok && item.op) base = completar(corpo);
         guardar();
         semRede = false;
         if (!r.ok) avisar('recusado', corpo.erro);
@@ -85,7 +85,7 @@ export function criarNuvem({ demo = null, avisar }) {
         if (r.status === 401) return avisar('codigo');
         if (!r.ok) throw new Error('servidor');
         const novo = await r.json();
-        if (!fila.length) base = novo;
+        if (!fila.length) base = completar(novo);
         semRede = false;
         guardar();
       } catch { semRede = true; }

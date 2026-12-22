@@ -22,15 +22,76 @@ test('repetir o mesmo envio não duplica; valor zero e obra inexistente são rec
   assert.throws(() => N.aplicar(e, { tipo: 'obra.apagar', id: 'obra-001' }));
 });
 
-test('as contas fecham', () => {
-  const l = [gasto(), gasto({ valor: 80000, pago: false, vence: '2026-12-30' }), gasto({ valor: 5000, data: '2026-11-02', loja: 'José' }), gasto({ valor: 1, loja: 'jose' })];
-  const r = N.resumo(l.map(g => ({ pago: true, loja: '', ...g })), 100000, '2026-12-22');
-  assert.equal(r.total, 120001); assert.equal(r.pago + r.aPagar, r.total); assert.equal(r.sobra, -20001); assert.equal(r.mes, 115001);
-  const m = N.porMes(l, '2026-12-22', 3);
+const comObra = (extra, gastos = [], entradas = []) => {
+  let e = N.aplicar(N.estadoVazio(), { tipo: 'obra.salvar', obra: { ...obra, ...extra } });
+  gastos.forEach((g, i) => { e = N.aplicar(e, { tipo: 'gasto.salvar', gasto: gasto({ id: 'gasto-10' + i, ...g }) }); });
+  entradas.forEach((x, i) => { e = N.aplicar(e, { tipo: 'entrada.salvar', entrada: { id: 'entra-10' + i, obraId: obra.id, tipo: 'parcela', data: '2026-12-01', ...x } }); });
+  return e;
+};
+const ver = e => N.resumoObra(e.obras[0], e);
+
+test('lucro, caixa e o que falta receber fecham', () => {
+  const r = ver(comObra({ contrato: 150000 }, [{ valor: 30000 }, { valor: 20000, pago: false, data: '2026-11-02' }], [{ valor: 60000 }, { valor: 10000, recebido: false }]));
+  assert.equal(r.gasto, 50000); assert.equal(r.pago, 30000); assert.equal(r.aPagar, 20000);
+  assert.equal(r.recebido, 60000); assert.equal(r.faltaReceber, 90000); assert.equal(r.caixa, 30000);
+  assert.equal(r.lucro, 50000); // recebe 1.500, limite de gasto 1.000
+  assert.equal(ver(comObra({ contrato: 150000 }, [{ valor: 120000 }])).lucro, 30000); // passou do limite: vale o gasto real
+  assert.equal(ver(comObra({ contrato: 150000, terminada: true }, [{ valor: 80000 }])).lucro, 70000);
+  assert.equal(ver(comObra({}, [{ valor: 80000 }])).lucro, null);
+  assert.equal(ver(comObra({ contrato: 150000 }, [], [{ valor: 170000 }])).lucro, 70000); // serviço extra
+});
+
+test('meta: dentro, atenção, fora, prejuízo e sem meta', () => {
+  const nivel = (o, valor) => ver(comObra(o, [{ valor }])).situacao;
+  assert.equal(nivel({}, 50000).nivel, 'dentro');
+  assert.equal(nivel({ pronto: 45 }, 50000).nivel, 'dentro');
+  assert.equal(nivel({ pronto: 30 }, 50000).nivel, 'atencao');
+  assert.equal(nivel({}, 95000).nivel, 'atencao');
+  assert.equal(nivel({ pronto: 100 }, 100000).nivel, 'dentro');
+  assert.equal(nivel({}, 100001).nivel, 'fora');
+  assert.equal(nivel({ contrato: 90000 }, 95000).titulo, 'Dando prejuízo');
+  assert.equal(nivel({ orcamento: 0 }, 5000).nivel, 'sem');
+});
+
+test('dados da primeira versão continuam abrindo', () => {
+  const velho = { v: 1, obras: [{ ...obra, terminada: false }], gastos: [{ ...gasto(), pago: true, loja: '', descricao: '', etapa: '', vence: '', foto: '' }], copia: '2026-12-22' };
+  const e = N.completar(velho);
+  assert.equal(ver(e).gasto, 35000);
+  const novo = N.aplicar(velho, { tipo: 'obra.salvar', obra: { ...obra, contrato: 500, local: 'Rua 7' } });
+  assert.equal(novo.gastos.length, 1); assert.equal(novo.copia, '2026-12-22');
+  // aparelho ainda na versão antiga não apaga os campos novos
+  const o = N.aplicar(novo, { tipo: 'obra.salvar', obra: { ...obra, nome: 'Outra' } }).obras[0];
+  assert.equal(o.local, 'Rua 7'); assert.equal(o.contrato, 500);
+});
+
+test('meses, lojas e planilha', () => {
+  const e = comObra({ local: '=1+1' }, [{ loja: 'José' }, { loja: 'jose' }, { valor: 5000, data: '2026-11-02' }], [{ valor: 100 }]);
+  const m = N.porMes(e.gastos, '2026-12-22', 3);
   assert.deepEqual(m.map(x => x.mes), ['2026-10', '2026-11', '2026-12']); assert.equal(m[1].total, 5000);
-  assert.deepEqual(N.porMes(l, '2027-01-31', 3).map(x => x.mes), ['2026-11', '2026-12', '2027-01']);
-  assert.equal(N.porLoja(l.map(g => ({ loja: '', ...g }))).length, 1);
-  assert.match(N.planilha([gasto({ descricao: '=1+1', loja: '' })]), /"'=1\+1"/);
+  assert.deepEqual(N.porMes([], '2027-01-31', 3).map(x => x.mes), ['2026-11', '2026-12', '2027-01']);
+  assert.equal(N.porLoja(e.gastos).length, 1);
+  const csv = N.planilha(e, e.obras);
+  assert.equal(csv.split('\r\n').length, 5); assert.match(csv, /"'=1\+1"/); assert.match(csv, /"Entrou";"1,00";"Parcela"/);
+  const r = N.resumo(e.gastos, 100000, '2026-12-22');
+  assert.equal(r.total, 75000); assert.equal(r.pago + r.aPagar, r.total); assert.equal(r.sobra, 25000);
+  assert.match(N.textoWhats(e.obras[0], e.gastos, '2026-12-22'), /Total gasto/);
+});
+
+test('parcelas: não perdem centavo, caem no mesmo dia e só contam como pagas quando pagas', () => {
+  const p = N.dividir(100000, 3, '2026-01-31', true);
+  assert.deepEqual(p.map(x => x.valor), [33334, 33333, 33333]);
+  assert.deepEqual(p.map(x => x.vence), ['2026-01-31', '2026-02-28', '2026-03-31']);
+  assert.equal(N.somarMeses('2026-12-22', 1), '2027-01-22');
+  let e = comObra({}, [{ valor: 100000, parcelas: p, forma: 'cartao' }, { valor: 500, pago: false }]);
+  let g = e.gastos[0];
+  assert.equal(g.pago, false); assert.equal(g.vence, '2026-02-28'); assert.equal(N.devendo(g), 66666);
+  assert.deepEqual(N.contasAPagar(e.gastos).map(c => c.i), [1, 2, -1]);
+  const r = N.resumo(e.gastos, 0, '2026-12-22');
+  assert.equal(r.total, 100500); assert.equal(r.aPagar, 67166); assert.equal(r.pago, 33334); assert.equal(ver(e).aPagar, 67166);
+  for (const i of [1, 2]) e = N.aplicar(e, { tipo: 'gasto.salvar', gasto: N.pagar(e.gastos[0], i) });
+  assert.equal(e.gastos[0].pago, true); assert.equal(e.gastos[0].vence, '');
+  assert.throws(() => comObra({}, [{ valor: 100001, parcelas: p }]), /somam/);
+  assert.throws(() => comObra({}, [{ valor: 33334, parcelas: p.slice(0, 1) }]));
 });
 
 function memoria() {

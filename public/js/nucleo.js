@@ -23,11 +23,32 @@ export const ETAPAS = [
   ['externa', 'Muro e área de fora'],
 ];
 
+export const TIPOS_ENTRADA = [
+  ['sinal', 'Sinal'],
+  ['parcela', 'Parcela'],
+  ['final', 'Acerto final'],
+  ['outra', 'Outra entrada'],
+];
+
+export const FORMAS = [
+  ['cartao', 'Cartão'],
+  ['boleto', 'Boleto'],
+  ['pix', 'Pix'],
+  ['dinheiro', 'Dinheiro'],
+  ['cheque', 'Cheque'],
+  ['fiado', 'Fiado na loja'],
+];
+
 const nomeEm = (lista, id, padrao) => lista.find(([k]) => k === id)?.[1] ?? padrao;
 export const nomeCategoria = id => nomeEm(CATEGORIAS, id, 'Outros');
 export const nomeEtapa = id => nomeEm(ETAPAS, id, 'Sem etapa');
 
-export const estadoVazio = () => ({ v: 1, obras: [], gastos: [] });
+export const nomeForma = id => nomeEm(FORMAS, id, '');
+export const nomeEntrada = id => nomeEm(TIPOS_ENTRADA, id, 'Entrada');
+
+export const estadoVazio = () => ({ v: 1, obras: [], gastos: [], entradas: [] });
+// Dados gravados antes de existirem entradas continuam valendo.
+export const completar = e => ({ ...estadoVazio(), ...e });
 
 // "1.234,56" -> 123456 centavos. Devolve null quando o texto não é um valor claro.
 export function lerValor(texto) {
@@ -42,6 +63,7 @@ const VALOR_MAXIMO = 10_000_000_000; // R$ 100 milhões
 
 export const dinheiro = c => (Number(c || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const paraCampo = c => (c ? (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: c % 100 ? 2 : 0 }) : '');
+
 export function dinheiroCurto(c) {
   const r = c / 100;
   if (r >= 1e6) return (r / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mi';
@@ -54,6 +76,12 @@ export const dataIso = (d = new Date()) =>
 export function somarDias(iso, n) {
   const [a, m, d] = iso.split('-').map(Number);
   return dataIso(new Date(a, m - 1, d + n, 12));
+}
+// Mesmo dia nos outros meses. Quando o mês não tem o dia (31), usa o último dele.
+export function somarMeses(iso, n) {
+  const [a, m, d] = iso.split('-').map(Number);
+  const ultimo = new Date(a, m + n, 0, 12).getDate();
+  return dataIso(new Date(a, m - 1 + n, Math.min(d, ultimo), 12));
 }
 export const dataBr = iso => String(iso || '').split('-').reverse().join('/');
 
@@ -69,13 +97,37 @@ const dataValida = s => {
 const texto = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const exigir = (ok, msg) => { if (!ok) throw new Error(msg); };
 
-function limparObra(o) {
+const valorOpcional = (v, msg) => {
+  const n = Number(v || 0);
+  exigir(Number.isSafeInteger(n) && n >= 0 && n <= VALOR_MAXIMO, msg);
+  return n;
+};
+
+function limparObra(o, estado) {
   exigir(ID.test(o?.id), 'Obra inválida.');
+  // Campo que não veio mantém o que já estava gravado.
+  o = { ...estado.obras.find(x => x.id === o.id), ...o };
   const nome = texto(o.nome, 60);
   exigir(nome, 'Escreva o nome da obra.');
-  const orcamento = Number(o.orcamento || 0);
-  exigir(Number.isSafeInteger(orcamento) && orcamento >= 0 && orcamento <= VALOR_MAXIMO, 'Valor previsto inválido.');
-  return { id: o.id, nome, orcamento, terminada: !!o.terminada };
+  const pronto = Number(o.pronto || 0);
+  exigir(Number.isInteger(pronto) && pronto >= 0 && pronto <= 100, 'Andamento inválido.');
+  return {
+    id: o.id, nome, local: texto(o.local, 80), cliente: texto(o.cliente, 60),
+    contrato: valorOpcional(o.contrato, 'Valor a receber inválido.'),
+    orcamento: valorOpcional(o.orcamento, 'Limite de gasto inválido.'),
+    pronto, terminada: !!o.terminada,
+  };
+}
+
+function limparEntrada(e, estado) {
+  exigir(ID.test(e?.id), 'Entrada inválida.');
+  exigir(estado.obras.some(o => o.id === e.obraId), 'Obra não encontrada.');
+  exigir(Number.isSafeInteger(e.valor) && e.valor > 0 && e.valor <= VALOR_MAXIMO, 'Digite o valor que entrou.');
+  exigir(TIPOS_ENTRADA.some(([k]) => k === e.tipo), 'Escolha o que é essa entrada.');
+  exigir(dataValida(e.data), 'Data inválida.');
+  const recebido = e.recebido !== false;
+  return { id: e.id, obraId: e.obraId, valor: e.valor, tipo: e.tipo, data: e.data, descricao: texto(e.descricao, 120), recebido,
+    forma: FORMAS.some(([k]) => k === e.forma) ? e.forma : '' };
 }
 
 function limparGasto(g, estado) {
@@ -84,15 +136,51 @@ function limparGasto(g, estado) {
   exigir(Number.isSafeInteger(g.valor) && g.valor > 0 && g.valor <= VALOR_MAXIMO, 'Digite o valor do gasto.');
   exigir(CATEGORIAS.some(([k]) => k === g.categoria), 'Escolha com o que foi o gasto.');
   exigir(dataValida(g.data), 'Data inválida.');
-  const pago = g.pago !== false;
+  const parcelas = limparParcelas(g.parcelas, g.valor), aberta = parcelas.find(p => !p.pago);
+  const pago = parcelas.length ? !aberta : g.pago !== false;
   exigir(pago || !g.vence || dataValida(g.vence), 'Data para pagar inválida.');
   exigir(!g.foto || ID.test(g.foto), 'Foto inválida.');
   return {
     id: g.id, obraId: g.obraId, valor: g.valor, categoria: g.categoria, data: g.data,
     descricao: texto(g.descricao, 120), loja: texto(g.loja, 60),
     etapa: ETAPAS.some(([k]) => k === g.etapa) ? g.etapa : '',
-    pago, vence: pago ? '' : g.vence || '', foto: g.foto || '',
+    pago, vence: pago ? '' : aberta?.vence || g.vence || '', parcelas,
+    forma: FORMAS.some(([k]) => k === g.forma) ? g.forma : '', foto: g.foto || '',
   };
+}
+
+/* ---------- Parcelas ---------- */
+
+// Divide sem perder centavo: a sobra vai para as primeiras parcelas.
+export function dividir(valor, vezes, primeira, primeiraPaga = false) {
+  const cada = Math.floor(valor / vezes), sobra = valor - cada * vezes;
+  return Array.from({ length: vezes }, (_, i) => ({ valor: cada + (i < sobra ? 1 : 0), vence: somarMeses(primeira, i), pago: primeiraPaga && i === 0 }));
+}
+
+function limparParcelas(parcelas, total) {
+  if (!parcelas?.length) return [];
+  exigir(Array.isArray(parcelas) && parcelas.length >= 2 && parcelas.length <= 60, 'Número de parcelas inválido.');
+  const limpas = parcelas.map(p => {
+    exigir(Number.isSafeInteger(p?.valor) && p.valor > 0, 'Confira o valor de cada parcela.');
+    exigir(dataValida(p.vence), 'Confira o dia de cada parcela.');
+    return { valor: p.valor, vence: p.vence, pago: !!p.pago };
+  });
+  exigir(somar(limpas) === total, 'As parcelas não somam o valor do gasto.');
+  return limpas;
+}
+
+// Quanto ainda falta pagar deste gasto.
+export const devendo = g => (g.parcelas?.length ? somar(g.parcelas.filter(p => !p.pago)) : g.pago ? 0 : g.valor);
+
+// Tudo que ainda vai ser pago, uma linha por conta ou parcela, da mais próxima para a mais distante.
+export const contasAPagar = gastos => gastos.flatMap(g => (g.parcelas?.length
+  ? g.parcelas.map((p, i) => ({ g, i, valor: p.valor, vence: p.vence, pago: p.pago }))
+  : [{ g, i: -1, valor: g.valor, vence: g.vence, pago: g.pago }])).filter(c => !c.pago)
+  .sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
+
+export function pagar(g, i) {
+  if (i < 0) return { ...g, pago: true, vence: '' };
+  return { ...g, parcelas: g.parcelas.map((p, n) => (n === i ? { ...p, pago: true } : p)) };
 }
 
 const gravar = (lista, item) =>
@@ -100,13 +188,16 @@ const gravar = (lista, item) =>
 
 // Aplica uma alteração e devolve um estado novo. Repetir a mesma alteração não duplica nada.
 export function aplicar(estado, op) {
+  estado = completar(estado);
   switch (op?.tipo) {
-    case 'obra.salvar': return { ...estado, obras: gravar(estado.obras, limparObra(op.obra)) };
+    case 'obra.salvar': return { ...estado, obras: gravar(estado.obras, limparObra(op.obra, estado)) };
     case 'obra.apagar':
-      exigir(!estado.gastos.some(g => g.obraId === op.id), 'Essa obra tem gastos lançados e não pode ser apagada.');
+      exigir(![...estado.gastos, ...estado.entradas].some(g => g.obraId === op.id), 'Essa obra tem lançamentos e não pode ser apagada.');
       return { ...estado, obras: estado.obras.filter(o => o.id !== op.id) };
     case 'gasto.salvar': return { ...estado, gastos: gravar(estado.gastos, limparGasto(op.gasto, estado)) };
     case 'gasto.apagar': return { ...estado, gastos: estado.gastos.filter(g => g.id !== op.id) };
+    case 'entrada.salvar': return { ...estado, entradas: gravar(estado.entradas, limparEntrada(op.entrada, estado)) };
+    case 'entrada.apagar': return { ...estado, entradas: estado.entradas.filter(e => e.id !== op.id) };
     default: throw new Error('Alteração desconhecida.');
   }
 }
@@ -123,17 +214,44 @@ export function agrupar(lista, chave) {
 }
 
 export function resumo(gastos, orcamento, hoje) {
-  const total = somar(gastos);
-  const aPagar = gastos.filter(g => !g.pago);
-  const ordem = g => g.vence || '9999';
+  const total = somar(gastos), contas = contasAPagar(gastos), aPagar = somar(contas);
   return {
-    total,
-    pago: total - somar(aPagar),
-    aPagar: somar(aPagar),
-    contas: aPagar.sort((a, b) => ordem(a).localeCompare(ordem(b))),
+    total, aPagar, contas,
+    pago: total - aPagar,
     mes: somar(gastos.filter(g => g.data.slice(0, 7) === hoje.slice(0, 7))),
     parte: orcamento ? total / orcamento : null,
     sobra: orcamento ? orcamento - total : null,
+  };
+}
+
+const porcento = (parte, todo) => Math.floor((parte * 100) / todo);
+
+// Meta = limite de gasto da obra. Quem fica dentro do limite garante o lucro combinado.
+function situacao(obra, gasto, receita) {
+  const limite = obra.orcamento, pct = limite ? porcento(gasto, limite) : 0;
+  if (obra.contrato && gasto > receita) return { nivel: 'fora', titulo: 'Dando prejuízo', texto: `Já gastou ${dinheiro(gasto - receita)} a mais do que vai receber.` };
+  if (!limite) return { nivel: 'sem', titulo: 'Sem meta', texto: 'Diga quanto pode gastar nesta obra para saber se está indo bem.' };
+  if (gasto > limite) return { nivel: 'fora', titulo: 'Fora da meta', texto: `Passou ${dinheiro(gasto - limite)} do limite de gasto.` };
+  if (obra.terminada) return { nivel: 'dentro', titulo: 'Terminou dentro da meta', texto: `Gastou ${pct}% do limite.` };
+  if (obra.pronto && pct > obra.pronto + 10) return { nivel: 'atencao', titulo: 'Atenção', texto: `Já gastou ${pct}% do limite, mas a obra está ${obra.pronto}% pronta.` };
+  if (pct >= 90 && obra.pronto < 90) return { nivel: 'atencao', titulo: 'Atenção', texto: `Está perto do limite. Só pode gastar mais ${dinheiro(limite - gasto)}.` };
+  return { nivel: 'dentro', titulo: 'Dentro da meta', texto: `Gastou ${pct}% do limite${obra.pronto ? ` e a obra está ${obra.pronto}% pronta` : ''}.` };
+}
+
+export function resumoObra(obra, estado) {
+  const gastos = estado.gastos.filter(g => g.obraId === obra.id), entradas = estado.entradas.filter(e => e.obraId === obra.id);
+  const gasto = somar(gastos), recebido = somar(entradas.filter(e => e.recebido));
+  const aPagar = gastos.reduce((t, g) => t + devendo(g), 0);
+  // Se o cliente pagou serviço extra, as entradas podem passar do valor combinado.
+  const receita = Math.max(obra.contrato || 0, somar(entradas));
+  const custoFinal = obra.terminada ? gasto : Math.max(obra.orcamento || 0, gasto);
+  return {
+    gasto, recebido, receita,
+    pago: gasto - aPagar, aPagar, faltaReceber: receita - recebido,
+    caixa: recebido - (gasto - aPagar),
+    lucro: obra.contrato ? receita - custoFinal : null,
+    parte: obra.orcamento ? gasto / obra.orcamento : null,
+    situacao: situacao(obra, gasto, receita),
   };
 }
 
@@ -155,14 +273,19 @@ export function porLoja(gastos) {
   return agrupar(com, g => chave(g.loja)).map(x => ({ ...x, nome: nomes.get(x.id) }));
 }
 
-export function planilha(gastos) {
+export function planilha(estado, obras) {
   // Aspas simples na frente impedem que o Excel execute um texto como fórmula.
-  const cel = v => `"${String(v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
-  const linhas = maisNovos(gastos).map(g => [
-    dataBr(g.data), (g.valor / 100).toFixed(2).replace('.', ','), nomeCategoria(g.categoria),
-    g.descricao, g.loja, g.etapa ? nomeEtapa(g.etapa) : '', g.pago ? 'Pago' : 'Falta pagar', dataBr(g.vence),
-  ]);
-  const cab = ['Data', 'Valor', 'Com o quê', 'O que foi', 'Loja ou pessoa', 'Etapa', 'Situação', 'Pagar até'];
+  const cel = v => `"${String(v ?? '').replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
+  const obra = id => obras.find(o => o.id === id);
+  const valor = c => (c / 100).toFixed(2).replace('.', ',');
+  const linhas = maisNovos([...estado.gastos, ...estado.entradas].filter(x => obra(x.obraId))).map(x => {
+    const o = obra(x.obraId), base = [dataBr(x.data), o.nome, o.local];
+    return x.tipo
+      ? [...base, 'Entrou', valor(x.valor), nomeEntrada(x.tipo), x.descricao, '', '', nomeForma(x.forma), x.recebido ? 'Recebido' : 'Falta receber', valor(x.recebido ? 0 : x.valor), '']
+      : [...base, 'Saiu', valor(x.valor), nomeCategoria(x.categoria), x.descricao, x.loja, x.etapa ? nomeEtapa(x.etapa) : '', nomeForma(x.forma),
+        x.parcelas?.length ? `${x.parcelas.filter(p => p.pago).length} de ${x.parcelas.length} parcelas pagas` : x.pago ? 'Pago' : 'Falta pagar', valor(devendo(x)), dataBr(x.vence)];
+  });
+  const cab = ['Data', 'Obra', 'Local', 'Entrou ou saiu', 'Valor', 'Tipo', 'Descrição', 'Loja ou pessoa', 'Etapa', 'Forma', 'Situação', 'Em aberto', 'Próximo vencimento'];
   return '\ufeff' + [cab, ...linhas].map(l => l.map(cel).join(';')).join('\r\n');
 }
 

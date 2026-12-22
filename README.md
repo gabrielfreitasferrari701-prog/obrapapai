@@ -1,10 +1,12 @@
 # Gastos da Obra
 
-Site simples, feito para celular, para lançar os gastos de uma obra e ver totais e gráficos.
+Site simples, feito para celular, para controlar o dinheiro de cada obra: o que saiu, o que entrou, o lucro e a meta.
 
-- **Lançar gasto:** valor e tipo são obrigatórios. Descrição, loja, data, etapa, "pagar depois" e foto da nota são opcionais.
-- **Início:** total da obra, quanto ainda dá para gastar, contas a pagar e últimos gastos.
-- **Gráficos:** por mês, por tipo, por etapa e por loja ou pessoa.
+- **Início, Gastos e Gráficos:** o dia a dia. Lançar gasto, ver o total, as contas a pagar e para onde foi o dinheiro.
+- **Aba Lucro:** cada obra com local, cliente, entradas, lucro e meta, e a visão de todas juntas.
+- **Parcelado:** em quantas vezes, de que jeito e quando cai cada parcela. As que faltam aparecem em "Contas a pagar", mês a mês, com a compra de origem.
+- **Meta:** é o limite de gasto da obra. O aviso compara o gasto com o limite e com o quanto da obra está pronto.
+- **Lucro que pode vir:** o que vai receber, menos o limite de gasto (ou menos o gasto real, se já passou do limite).
 - **Sem internet:** o lançamento fica no celular e é enviado quando a conexão volta.
 - **Exemplo:** abra o site com `?exemplo` no endereço para ver as telas com dados inventados.
 
@@ -29,4 +31,4 @@ npm test
 node testes/servidor-local.js   # http://localhost:4173/#entrar=teste
 ```
 
-Tipos de gasto e etapas da obra ficam no começo de `public/js/nucleo.js`.
+Tipos de gasto, tipos de entrada e etapas da obra ficam no começo de `public/js/nucleo.js`.
