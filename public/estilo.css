@@ -33,9 +33,11 @@ main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
 
 /* Topo */
 header { background: var(--tinta); color: #fff; padding: max(.5rem, env(safe-area-inset-top)) max(1rem, calc(50% - 19rem)) .5rem; }
-.obra { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .6rem; align-items: center; width: 100%; min-height: 3rem; padding: 0; }
+.obra { position: relative; display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 3.4rem; padding: 0; }
+.obra .qual { flex: 1; min-width: 0; }
+.obra .trocar { display: flex; align-items: center; gap: .2rem; flex: none; min-height: 3rem; padding: 0 .6rem 0 .9rem; border-radius: .7rem; background: var(--amarelo); color: var(--tinta); font-weight: 700; }
 .obra small { color: #c3cad8; }
-.obra b { font-size: 1.3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obra b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 1.25rem; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
 .simples { display: flex; align-items: center; gap: 1rem; position: sticky; top: 0; z-index: 2; }
 .simples h1 { font-size: 1.3rem; }
 .simples button { display: flex; align-items: center; gap: .2rem; min-height: 3rem; padding: 0 .5rem 0 0; font-weight: 600; }
@@ -148,6 +150,8 @@ form > .principal { margin-top: 1.5rem; }
 .marca input { width: 1.6rem; height: 1.6rem; accent-color: var(--tinta); }
 
 .cartao { display: flex; align-items: center; background: var(--papel); border: 3px solid transparent; border-radius: .75rem; margin-bottom: .6rem; }
+.cartao em { display: flex; align-items: center; gap: .2rem; color: var(--verde); font-style: normal; font-weight: 600; }
+.cartao em .ic { width: 1.2rem; height: 1.2rem; }
 .cartao.atual { border-color: var(--tinta); }
 .cartao .escolher { flex: 1; min-width: 0; min-height: 4.5rem; padding: .7rem 1rem; }
 .cartao b, .cartao small { display: block; overflow-wrap: anywhere; }

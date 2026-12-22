@@ -157,12 +157,15 @@ function avisoRede() {
   return `<div class="faixa">Sem internet. ${pendentes ? `${pendentes === 1 ? '1 lançamento está guardado' : pendentes + ' lançamentos estão guardados'} no celular e ${pendentes === 1 ? 'vai' : 'vão'} sozinho${pendentes === 1 ? '' : 's'} quando voltar.` : 'Pode lançar assim mesmo.'}</div>`;
 }
 
+// Nome da obra aberta e, ao lado, o botão para escolher outra.
+const nomeETrocar = (rotulo, nome) => `<span class="qual"><small>${rotulo}</small><b>${esc(nome)}</b></span><span class="trocar">Trocar obra${icone('trocar')}</span>`;
+
 function moldura(miolo, topo) {
   const o = obraAtual();
   const urgentes = pendencias(nuvem.estado()).filter(c => c.vence && c.vence <= dataIso()).length;
   const aba = (n, i, t) => `<button data-ir="${n}" ${tela.nome === n || (n === 'inicio' && tela.nome === 'contas') ? 'aria-current="page"' : ''}>${icone(i)}<span>${t}</span></button>`;
   return `
-    <header>${topo || `<button class="obra" data-ir="obras"><small>Obra</small><b>${esc(o.nome)}</b>${icone('trocar')}</button>`}</header>
+    <header>${topo || `<button class="obra" data-ir="obras">${nomeETrocar('Você está na obra', o.nome)}</button>`}</header>
     ${avisoRede()}
     <main>${miolo}</main>
     <div class="rodape">
@@ -474,7 +477,7 @@ const telas = {
   lucro() {
     const e = nuvem.estado(), hoje = dataIso(), abertas = obras().filter(o => !o.terminada);
     const todas = tela.todas ?? abertas.length > 1, o = obraAtual();
-    const topo = `<label class="obra"><small>Lucro</small><b>${esc(todas ? 'Todas as obras' : o.nome)}</b>${icone('trocar')}
+    const topo = `<label class="obra">${nomeETrocar('Lucro de', todas ? 'Todas as obras' : o.nome)}
       <select data-escolha aria-label="Escolher a obra"><option value="" ${todas ? 'selected' : ''}>Todas as obras</option>${emOrdem(e.obras).map(x => opcaoObra(x, !todas && x.id === o.id)).join('')}</select></label>`;
     app.innerHTML = moldura(todas ? lucroGeral(e) : lucroDaObra(e, o, hoje), topo);
     const p = $('#pronto');
@@ -556,10 +559,10 @@ const telas = {
 
   obras() {
     const e = nuvem.estado(), atual = obraAtual();
-    app.innerHTML = `<header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>Minhas obras</h1></header>${avisoRede()}
-      <main>${[...e.obras].sort((a, b) => a.terminada - b.terminada).map(o => `<div class="cartao ${o.id === atual.id ? 'atual' : ''}">
-        <button class="escolher" data-obra="${o.id}"><b>${esc(o.nome)}</b><small>${o.terminada ? 'Terminada · ' : ''}Gastou ${dinheiro(somar(e.gastos.filter(g => g.obraId === o.id)))}</small></button>
-        <button class="mudar" data-editar="${o.id}" aria-label="Mudar ${esc(o.nome)}">Mudar</button></div>`).join('')}
+    app.innerHTML = `<header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>Trocar obra</h1></header>${avisoRede()}
+      <main><p class="ajuda">Toque na obra que você quer ver.</p>${[...e.obras].sort((a, b) => a.terminada - b.terminada).map(o => `<div class="cartao ${o.id === atual.id ? 'atual' : ''}">
+        <button class="escolher" data-obra="${o.id}"><b>${esc(o.nome)}</b>${o.id === atual.id ? `<em>${icone('certo')}Aberta agora</em>` : ''}<small>${o.terminada ? 'Terminada · ' : ''}Gastou ${dinheiro(somar(e.gastos.filter(g => g.obraId === o.id)))}</small></button>
+        <button class="mudar" data-editar="${o.id}" aria-label="Editar ${esc(o.nome)}">Editar</button></div>`).join('')}
       <button class="principal" data-ir="obra">${icone('mais')}Nova obra</button></main>`;
   },
 
