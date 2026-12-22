@@ -85,10 +85,16 @@ export function criarNuvem({ demo = null, avisar }) {
         if (r.status === 401) return avisar('codigo');
         if (!r.ok) throw new Error('servidor');
         const novo = await r.json();
+        const antes = JSON.stringify(base), estavaSemRede = semRede;
         if (!fila.length) base = completar(novo);
         semRede = false;
         guardar();
-      } catch { semRede = true; }
+        // Sem novidade não redesenha: a pessoa pode estar com uma lista ou pergunta aberta.
+        if (JSON.stringify(base) === antes && !estavaSemRede) return;
+      } catch {
+        if (semRede) return;
+        semRede = true;
+      }
       avisar('mudou');
     },
     // Ligar o WhatsApp precisa de resposta na hora, então não entra na fila.

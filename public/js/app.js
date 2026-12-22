@@ -25,6 +25,7 @@ const TRACOS = {
   inicio: '<path d="M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6"/>',
   lista: '<path d="M8 6h13M8 12h13M8 18h13M3.500 6h.01M3.500 12h.01M3.500 18h.01"/>',
   grafico: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  tabela: '<path d="M3 5h18v14H3zM3 10h18M3 14.500h18M9 10v9"/>',
   mais: '<path d="M12 4v16M4 12h16"/>',
   voltar: '<path d="M15 5l-7 7 7 7"/>',
   trocar: '<path d="M6 9l6 6 6-6"/>',
@@ -64,7 +65,7 @@ function aoMudarNuvem(o, msg) {
   if (o === 'codigo') { tela = { nome: 'entrar', errado: !!nuvem.codigo() }; return desenhar(); }
   if (o === 'recusado') avisar(msg || 'Um lançamento foi recusado.');
   // Não redesenha por cima de quem está digitando.
-  if (['avisos', 'inicio', 'contas', 'gastos', 'graficos', 'lucro', 'obras'].includes(tela.nome) && !['busca', 'pronto'].includes(document.activeElement?.id)) desenhar();
+  if (['avisos', 'inicio', 'contas', 'gastos', 'graficos', 'lucro', 'obras'].includes(tela.nome) && !['busca', 'pronto'].includes(document.activeElement?.id) && !document.querySelector('dialog')) manter();
 }
 
 let relogioAviso;
@@ -166,7 +167,7 @@ function moldura(miolo, topo) {
     <main>${miolo}</main>
     <div class="rodape">
       ${tela.nome === 'lucro' ? `<button class="lancar verde-cheio" data-ir="entrada">${icone('mais')}Lançar entrada</button>` : `<button class="lancar" data-ir="lancar">${icone('mais')}Lançar gasto</button>`}
-      <nav aria-label="Telas">${aba('avisos', 'aviso', `Avisos${urgentes ? `<em class="conte" aria-label="${urgentes} para ver hoje">${urgentes}</em>` : ''}`)}${aba('inicio', 'inicio', 'Início')}${aba('gastos', 'lista', 'Gastos')}${aba('graficos', 'grafico', 'Gráficos')}${aba('lucro', 'lucro', 'Lucro')}</nav>
+      <nav aria-label="Telas">${aba('avisos', 'aviso', `Avisos${urgentes ? `<em class="conte" aria-label="${urgentes} para ver hoje">${urgentes}</em>` : ''}`)}${aba('inicio', 'inicio', 'Início')}${aba('gastos', 'lista', 'Gastos')}${aba('graficos', 'grafico', 'Gráficos')}${aba('lucro', 'lucro', 'Lucro')}${MODO_EXEMPLO ? '' : `<a href="/planilha.html">${icone('tabela')}<span>Planilhas</span></a>`}</nav>
     </div>`;
 }
 
@@ -834,12 +835,16 @@ if (MODO_EXEMPLO) desenhar();
 else if (doLink || nuvem.codigo()) { if (carregou) desenhar(); entrar(doLink || nuvem.codigo()); }
 else desenhar();
 
-let ultima = Date.now();
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || !nuvem.codigo() || Date.now() - ultima < 60000) return;
+// Busca o que foi lançado em outro aparelho: ao voltar para o site e a cada minuto de uso. Parado há 15 minutos, descansa.
+let ultima = Date.now(), ultimoToque = Date.now();
+const buscarNovidades = espera => {
+  if (document.visibilityState !== 'visible' || !nuvem.codigo() || Date.now() - ultima < espera) return;
   ultima = Date.now();
   nuvem.atualizar();
-});
+};
+document.addEventListener('visibilitychange', () => { ultimoToque = Date.now(); buscarNovidades(10000); });
+addEventListener('pointerdown', () => { ultimoToque = Date.now(); buscarNovidades(60000); }, { passive: true });
+setInterval(() => { if (Date.now() - ultimoToque < 15 * 60000) buscarNovidades(55000); }, 60000);
 addEventListener('online', () => nuvem.atualizar());
 setInterval(() => { if (nuvem.situacao().pendentes) nuvem.enviar(); }, 20000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -1,0 +1,32 @@
+.folha { display: flex; flex-direction: column; height: 100dvh; font-size: 1rem; }
+.folha header { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; padding: .7rem 1rem; }
+.folha h1 { font-size: 1.3rem; }
+#estado { flex: 1 1 14rem; color: #c3cad8; }
+#estado.falha { color: var(--amarelo); font-weight: 600; }
+.folha header a, .folha header button, #copiar { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+.folha header a:not(#google) { min-height: 2.75rem; padding-right: .4rem; font-weight: 600; text-decoration: underline; }
+.folha header button, .folha header #google { min-height: 2.75rem; padding: 0 1rem; border: 2px solid #fff; border-radius: .6rem; font-weight: 600; }
+.folha header #google { background: var(--amarelo); border-color: var(--amarelo); color: var(--tinta); }
+.folha button:disabled { opacity: .55; cursor: default; }
+#abas { display: flex; overflow-x: auto; padding: .5rem 1rem 0; border-bottom: 1px solid var(--linha); }
+#abas button { flex: none; flex-direction: row; min-height: 2.75rem; padding: 0 1rem; font-weight: 600; color: var(--tinta-2); border-bottom: 4px solid transparent; }
+#abas [aria-current] { color: var(--tinta); border-color: var(--tinta); }
+#ligar { padding: .3rem 1rem; }
+#ligar summary { padding: .5rem 0; font-weight: 600; cursor: pointer; }
+#ligar ol { margin: 0 0 .6rem; padding-left: 1.4rem; }
+#ligar p { margin: .5rem 0; color: var(--tinta-2); }
+#copiar { min-height: 2.75rem; padding: 0 1rem; border-radius: .6rem; background: var(--tinta); color: #fff; font-weight: 600; }
+#somas { display: flex; flex-wrap: wrap; gap: .2rem 1.5rem; padding: .6rem 1rem; }
+#tabela { flex: 1; min-height: 0; overflow: auto; background: var(--papel); }
+#tabela table { border-collapse: separate; border-spacing: 0; min-width: 100%; }
+#tabela th, #tabela td { padding: .5rem .8rem; border-right: 1px solid var(--linha); border-bottom: 1px solid var(--linha); text-align: left; vertical-align: middle; white-space: nowrap; }
+#tabela th { position: sticky; top: 0; z-index: 1; background: var(--trilho); }
+#tabela .dinheiro { text-align: right; font-variant-numeric: tabular-nums; }
+#tabela .longo { min-width: 14rem; white-space: normal; }
+#tabela .foto { width: 7rem; height: 5rem; padding: .25rem; }
+#tabela .foto button { display: grid; place-items: center; width: 6.5rem; height: 5.5rem; padding: 0; color: var(--tinta-2); font-size: .9rem; text-align: center; }
+#tabela .foto img { max-width: 100%; max-height: 5.5rem; border-radius: .3rem; }
+.folha form { max-width: 26rem; margin: 2rem auto; padding: 0 1rem; }
+.folha dialog.ampliada { max-width: 96vw; padding: .5rem; }
+.ampliada img { display: block; max-width: 100%; max-height: 80dvh; margin: 0 auto .5rem; }
+.ampliada button { width: 100%; min-height: 3rem; text-align: center; font-weight: 600; }

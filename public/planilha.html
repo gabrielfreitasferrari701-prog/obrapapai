@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Planilha das obras</title>
+<meta name="theme-color" content="#1d2433">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/estilo.css">
+<link rel="stylesheet" href="/planilha.css">
+<script type="module" src="/js/planilha.js"></script>
+</head>
+<body class="folha">
+<header><a href="/">Voltar</a><h1>Planilha das obras</h1><p id="estado" role="status">Abrindo…</p>
+  <button id="atualizar" type="button">Atualizar agora</button><a id="google" target="_blank" rel="noopener" hidden>Abrir no Google</a></header>
+<details id="ligar" hidden><summary>Ligar a planilha do Google (só na primeira vez)</summary>
+  <ol><li>Toque em <b>Copiar ligação</b>.</li><li>Abra a planilha do Google e cole na célula amarela da aba <b>Ligação</b>.</li><li>Se o Google perguntar, toque em <b>Permitir acesso</b>.</li></ol>
+  <button id="copiar" type="button">Copiar ligação</button>
+  <p>Essa ligação só deixa ver, não deixa mudar nada. Mesmo assim, quem tiver ela vê os valores e as fotos.</p></details>
+<nav id="abas" aria-label="Partes da planilha"></nav>
+<p id="somas"></p>
+<div id="tabela" tabindex="0" aria-label="Tabela"></div>
+</body>
+</html>

@@ -10,6 +10,8 @@ Site simples, feito para celular, para controlar o dinheiro de cada obra: o que 
 - **Meta:** é o limite de gasto da obra. O aviso compara o gasto com o limite e com o quanto da obra está pronto.
 - **Lucro que pode vir:** o que vai receber, menos o limite de gasto (ou menos o gasto real, se já passou do limite).
 - **Sem internet:** o lançamento fica no celular e é enviado quando a conexão volta.
+- **Planilhas:** a última aba abre `/planilha.html`, uma tabela ao vivo com tudo que foi lançado em qualquer aparelho, com as fotos.
+- **Planilha do Google:** lê `/api/planilha` com `IMPORTDATA`, usando uma chave só de leitura. O endereço dela fica na variável `PLANILHA_GOOGLE`.
 - **Exemplo:** abra o site com `?exemplo` no endereço para ver as telas com dados inventados.
 
 ## Como funciona

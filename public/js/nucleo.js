@@ -326,6 +326,43 @@ export function planilha(estado, obras) {
   return '\ufeff' + [cab, ...linhas].map(l => l.map(cel).join(';')).join('\r\n');
 }
 
+// Tudo que foi lançado, em tabelas prontas para a planilha ao vivo e para o Excel. Dinheiro em centavos.
+export function abasPlanilha(estado) {
+  const col = (nome, tipo = 'texto') => ({ nome, tipo });
+  const obra = id => estado.obras.find(o => o.id === id) || {};
+  const nomeDe = x => obra(x.obraId).nome || '';
+  const lancamentos = maisNovos([...estado.gastos, ...estado.entradas].reverse()).map(x => (x.tipo
+    ? [x.data, nomeDe(x), 'Entrou', x.valor, x.descricao, '', nomeEntrada(x.tipo), '', x.recebido ? 'Recebido' : 'Falta receber', x.recebido ? 0 : x.valor, nomeForma(x.forma), '', obra(x.obraId).local || '']
+    : [x.data, nomeDe(x), 'Saiu', x.valor, x.descricao, x.foto || '', nomeCategoria(x.categoria), x.loja,
+      x.parcelas?.length ? `${x.parcelas.filter(p => p.pago).length} de ${x.parcelas.length} parcelas pagas` : x.pago ? 'Pago' : 'Falta pagar',
+      devendo(x), nomeForma(x.forma), x.etapa ? nomeEtapa(x.etapa) : '', obra(x.obraId).local || '']));
+  const parcelas = estado.gastos.flatMap(g => (g.parcelas || []).map((p, i) =>
+    [p.vence, nomeDe(g), g.descricao || nomeCategoria(g.categoria), g.loja, `${i + 1} de ${g.parcelas.length}`, p.valor, nomeForma(g.forma), p.pago ? 'Pago' : 'Falta pagar']))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  return [
+    { id: 'lancamentos', nome: 'Lançamentos', linhas: lancamentos, colunas: [col('Data', 'data'), col('Obra'), col('Entrou ou saiu'), col('Valor', 'dinheiro'), col('Descrição'), col('Foto', 'foto'),
+      col('Tipo'), col('Loja ou pessoa'), col('Situação'), col('Em aberto', 'dinheiro'), col('Forma'), col('Etapa'), col('Local')] },
+    { id: 'parcelas', nome: 'Parcelas', linhas: parcelas, colunas: [col('Vence', 'data'), col('Obra'), col('Compra'), col('Loja ou pessoa'), col('Parcela'), col('Valor', 'dinheiro'), col('Forma'), col('Situação')] },
+    { id: 'obras', nome: 'Obras', linhas: estado.obras.map(o => {
+      const r = resumoObra(o, estado);
+      return [o.nome, o.local, o.cliente, o.contrato || '', r.recebido, o.orcamento || '', r.gasto, r.aPagar, r.lucro ?? '', `${o.pronto || 0}%`, r.situacao.titulo, o.terminada ? 'Terminada' : 'Em andamento'];
+    }), colunas: [col('Obra'), col('Local'), col('Cliente'), col('Vai receber', 'dinheiro'), col('Já recebeu', 'dinheiro'), col('Limite de gasto', 'dinheiro'), col('Gastou', 'dinheiro'), col('Falta pagar', 'dinheiro'),
+      col('Lucro que pode vir', 'dinheiro'), col('Pronto'), col('Meta'), col('Situação')] },
+    { id: 'avisos', nome: 'Avisos', linhas: [...estado.avisos].sort((a, b) => b.vence.localeCompare(a.vence)).map(a => [a.vence, a.texto, a.feito ? 'Feito' : 'Falta fazer']), colunas: [col('Dia', 'data'), col('Aviso'), col('Situação')] },
+  ];
+}
+
+// Formato que o IMPORTDATA do Google entende numa planilha em português.
+export function csvGoogle({ colunas, linhas }, enderecoFoto) {
+  const cel = (v, tipo) => {
+    if (v === '' || v === null || v === undefined) return '';
+    if (tipo === 'dinheiro') v = (v / 100).toFixed(2).replace('.', ',');
+    if (tipo === 'foto') v = enderecoFoto(v);
+    return `"${String(v).replace(/"/g, '""')}"`;
+  };
+  return [colunas.map(c => cel(c.nome)), ...linhas.map(l => l.map((v, i) => cel(v, colunas[i].tipo)))].map(l => l.join(',')).join('\n');
+}
+
 export function textoWhats(obra, gastos, hoje) {
   const r = resumo(gastos, obra.orcamento, hoje);
   const l = [`*${obra.nome}*`, `Resumo até ${dataBr(hoje)}`, '', `*Total gasto: ${dinheiro(r.total)}*`,

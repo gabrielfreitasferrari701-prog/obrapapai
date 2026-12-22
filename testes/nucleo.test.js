@@ -200,3 +200,32 @@ test('o envio do dia só roda com o segredo, e o site nunca devolve telefone ou 
   const r = await (await s.mudarWhats(pedir({ acao: 'ligar', telefone: '65999990000', chave: 'chave777' }))).text();
   assert.doesNotMatch(r, /chave777|99999/);
 });
+
+test('planilha ao vivo: tem tudo, com foto, e cada linha tem uma célula por coluna', () => {
+  let e = comObra({ local: 'Rua 7', contrato: 200000 }, [{ foto: 'foto-001', loja: 'José' }, { valor: 100000, data: '2026-12-21', parcelas: N.dividir(100000, 2, '2026-12-21', true) }], [{ valor: 5000 }]);
+  e = N.aplicar(e, { tipo: 'aviso.salvar', aviso: { id: 'aviso-01', texto: 'Ligar', vence: '2026-12-30' } });
+  const abas = N.abasPlanilha(e);
+  assert.deepEqual(abas.map(a => a.linhas.length), [3, 2, 1, 1]);
+  for (const a of abas) for (const l of a.linhas) assert.equal(l.length, a.colunas.length, a.nome);
+  assert.deepEqual(abas[0].linhas.map(l => l[3]), [100000, 35000, 5000]);
+  assert.equal(abas[0].linhas[1][5], 'foto-001'); assert.equal(abas[0].linhas[0][9], 50000);
+  assert.deepEqual(N.abasPlanilha(N.estadoVazio()).map(a => a.linhas.length), [0, 0, 0, 0]);
+});
+
+test('planilha do Google: chave só de leitura, com foto, e nada sem ela', async () => {
+  const a = memoria(), s = criarServico({ armazem: a, codigo: 'segredo', google: 'https://docs.google.com/x' });
+  await s.alterar(pedir({ tipo: 'obra.salvar', obra }));
+  await s.alterar(pedir({ tipo: 'gasto.salvar', gasto: gasto({ foto: 'foto-001', descricao: 'Tijolo "6 furos", mil' }) }));
+  await a.gravarSempre('fotos/foto-001.jpg', 'imagem');
+  const ver = (q, h = {}) => s.planilha(new Request('http://x/api/planilha' + q, { headers: h }));
+  assert.equal((await ver('')).status, 401); assert.equal((await ver('?chave=')).status, 401); assert.equal((await ver('?chave=segredo&aba=obras')).status, 401);
+  const { ligacao } = await (await ver('', { 'x-codigo': 'segredo' })).json(), q = new URL(ligacao).search;
+  assert.doesNotMatch(ligacao, /segredo/);
+  const csv = await (await ver(q + '&aba=lancamentos')).text();
+  assert.match(csv, /"350,00","Tijolo ""6 furos"", mil","http:\/\/x\/api\/planilha\?chave=/);
+  assert.equal(await (await ver(q + '&foto=foto-001')).text(), 'imagem');
+  assert.equal((await ver(q + '&foto=../dados')).status, 404); assert.equal((await ver('?chave=errada&foto=foto-001')).status, 401);
+  assert.equal((await s.alterar(pedir({ tipo: 'obra.apagar', id: 'x' }, new URL(ligacao).searchParams.get('chave')))).status, 401);
+  // sem código configurado nada abre
+  assert.equal((await criarServico({ armazem: a }).planilha(new Request('http://x/api/planilha?chave='))).status, 401);
+});
