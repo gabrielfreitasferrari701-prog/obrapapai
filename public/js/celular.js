@@ -4,6 +4,14 @@ const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platfo
 const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
+// Tira o número do ícone: as notificações já foram vistas.
+export async function zerarNumero() {
+  try {
+    await caches.delete('nao-vistas');
+    await navigator.clearAppBadge?.();
+  } catch { /* celular sem número no ícone */ }
+}
+
 export function criarCelular(pedir) {
   const inscricao = async () => (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
 

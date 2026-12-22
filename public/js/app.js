@@ -3,7 +3,7 @@ import {
   somar, maisNovos, agrupar, resumo, resumoObra, porMes, porLoja, planilha, textoWhats,
 } from './nucleo.js';
 import { criarNuvem } from './nuvem.js';
-import { criarCelular } from './celular.js';
+import { criarCelular, zerarNumero } from './celular.js';
 import { exemplo } from './exemplo.js';
 import { VERSAO } from './versao.js';
 
@@ -813,6 +813,7 @@ function desenhar() {
     tela = { nome: 'obra' };
   }
   (telas[tela.nome] || telas.avisos)();
+  verNotificacoes();
 }
 
 function guardarObra(id) {
@@ -964,6 +965,17 @@ const buscarNovidades = espera => {
   nuvem.atualizar();
   conferirVersao();
 };
+// Olhar a tela de avisos conta como ver as notificações.
+function verNotificacoes() {
+  if (!MODO_EXEMPLO && tela.nome === 'avisos' && document.visibilityState === 'visible') zerarNumero();
+}
+document.addEventListener('visibilitychange', verNotificacoes);
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (MODO_EXEMPLO) return;
+  // Tocou na notificação: vai para os avisos, sem perder o que estiver preenchendo.
+  if (e.data === 'abrir' && ['inicio', 'contas', 'gastos', 'graficos', 'lucro', 'obras', 'celular'].includes(tela.nome) && !document.querySelector('dialog')) ir('avisos');
+  else verNotificacoes();
+});
 document.addEventListener('visibilitychange', () => { ultimoToque = Date.now(); buscarNovidades(10000); if (document.visibilityState === 'visible' && avisosNoCelular === 'bloqueado') verCelular(); });
 addEventListener('pointerdown', () => { ultimoToque = Date.now(); buscarNovidades(60000); }, { passive: true });
 setInterval(() => { if (Date.now() - ultimoToque < 15 * 60000) buscarNovidades(55000); }, 60000);
