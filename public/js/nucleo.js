@@ -178,6 +178,17 @@ export const contasAPagar = gastos => gastos.flatMap(g => (g.parcelas?.length
   : [{ g, i: -1, valor: g.valor, vence: g.vence, pago: g.pago }])).filter(c => !c.pago)
   .sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
 
+// Separa as contas pelo que a pessoa precisa fazer agora. Recebe a lista já em ordem de dia.
+export function separarAvisos(contas, hoje) {
+  const amanha = somarDias(hoje, 1), semana = somarDias(hoje, 7), mes = somarDias(hoje, 30);
+  const grupos = { atrasadas: [], hoje: [], amanha: [], semana: [], mes: [], depois: [], semDia: [] };
+  for (const c of contas) {
+    const v = c.vence;
+    grupos[!v ? 'semDia' : v < hoje ? 'atrasadas' : v === hoje ? 'hoje' : v === amanha ? 'amanha' : v <= semana ? 'semana' : v <= mes ? 'mes' : 'depois'].push(c);
+  }
+  return grupos;
+}
+
 export function pagar(g, i) {
   if (i < 0) return { ...g, pago: true, vence: '' };
   return { ...g, parcelas: g.parcelas.map((p, n) => (n === i ? { ...p, pago: true } : p)) };

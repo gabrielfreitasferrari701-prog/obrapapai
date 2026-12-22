@@ -1,5 +1,5 @@
 import {
-  CATEGORIAS, ETAPAS, TIPOS_ENTRADA, FORMAS, nomeForma, nomeCategoria, nomeEtapa, nomeEntrada, lerValor, dinheiro, dinheiroCurto, paraCampo, dataIso, somarDias, somarMeses, dataBr, dividir, devendo, contasAPagar, pagar,
+  CATEGORIAS, ETAPAS, TIPOS_ENTRADA, FORMAS, nomeForma, nomeCategoria, nomeEtapa, nomeEntrada, lerValor, dinheiro, dinheiroCurto, paraCampo, dataIso, somarDias, somarMeses, dataBr, dividir, devendo, contasAPagar, separarAvisos, pagar,
   somar, maisNovos, agrupar, resumo, resumoObra, porMes, porLoja, planilha, textoWhats,
 } from './nucleo.js';
 import { criarNuvem } from './nuvem.js';
@@ -29,6 +29,7 @@ const TRACOS = {
   voltar: '<path d="M15 5l-7 7 7 7"/>',
   trocar: '<path d="M6 9l6 6 6-6"/>',
   camera: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.500"/>',
+  aviso: '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21.500h4"/>',
   lucro: '<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>',
   local: '<path d="M12 21s7-6.500 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>',
   alerta: '<path d="M12 3 2 20h20zM12 10v4M12 17h.01"/>',
@@ -39,7 +40,7 @@ const icone = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${TRA
 
 /* ---------- Estado da tela ---------- */
 const nuvem = criarNuvem({ demo: MODO_EXEMPLO ? exemplo() : null, avisar: aoMudarNuvem });
-let tela = { nome: 'inicio' };
+let tela = { nome: 'avisos' };
 let filtro = { busca: '', categoria: '', mes: '', soAPagar: false };
 let periodo = 'tudo';
 let instalar = null; // pedido de instalação que o Android oferece
@@ -56,14 +57,14 @@ function ir(nome, extra = {}) {
   desenhar();
   scrollTo(0, 0);
 }
-addEventListener('popstate', e => { tela = e.state || { nome: 'inicio' }; desenhar(); });
+addEventListener('popstate', e => { tela = e.state || { nome: 'avisos' }; desenhar(); });
 const voltar = () => history.back();
 
 function aoMudarNuvem(o, msg) {
   if (o === 'codigo') { tela = { nome: 'entrar', errado: !!nuvem.codigo() }; return desenhar(); }
   if (o === 'recusado') avisar(msg || 'Um lançamento foi recusado.');
   // Não redesenha por cima de quem está digitando.
-  if (['inicio', 'contas', 'gastos', 'graficos', 'lucro', 'obras'].includes(tela.nome) && !['busca', 'pronto'].includes(document.activeElement?.id)) desenhar();
+  if (['avisos', 'inicio', 'contas', 'gastos', 'graficos', 'lucro', 'obras'].includes(tela.nome) && !['busca', 'pronto'].includes(document.activeElement?.id)) desenhar();
 }
 
 let relogioAviso;
@@ -103,13 +104,23 @@ const nomeMes = (mes, curto) => {
   return s[0].toUpperCase() + s.slice(1);
 };
 
+function linhaReceber(x, hoje, comObra) {
+  const dia = x.data < hoje ? 'Era para receber ' + dataBr(x.data) : x.data === hoje ? 'Receber hoje' : `Receber ${comObra ? diaSemana(x.data) + ',' : 'até'} ${dataBr(x.data)}`;
+  const origem = [nomeForma(x.forma), comObra && 'Obra: ' + obras().find(o => o.id === x.obraId)?.nome].filter(Boolean).map(esc).join(' · ');
+  return `<div class="conta"><button class="nome" data-entrada="${x.id}"><b>${esc(x.descricao || nomeEntrada(x.tipo))}</b>
+    ${origem ? `<small>${origem}</small>` : ''}<small class="${x.data < hoje ? 'atrasada' : ''}"><strong>${dinheiro(x.valor)}</strong> · ${dia}</small></button>
+    <button class="paguei verde-cheio" data-recebi="${x.id}">${icone('certo')}Recebi</button></div>`;
+}
+
 const pagas = g => g.parcelas.filter(p => p.pago).length;
 
 // Uma conta a pagar, dizendo de que compra veio, qual parcela é e quando cai.
-function linhaConta(c, hoje) {
+const diaSemana = iso => new Date(iso + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long' }).replace('-feira', '');
+
+function linhaConta(c, hoje, comObra) {
   const { g } = c, tarde = c.vence && c.vence < hoje;
-  const dia = !c.vence ? 'Sem dia marcado' : tarde ? 'Venceu ' + dataBr(c.vence) : c.vence === hoje ? 'Vence hoje' : 'Pagar até ' + dataBr(c.vence);
-  const origem = [c.i >= 0 && `Parcela ${c.i + 1} de ${g.parcelas.length}`, nomeForma(g.forma), g.loja].filter(Boolean).map(esc).join(' · ');
+  const dia = !c.vence ? 'Sem dia marcado' : tarde ? 'Venceu ' + dataBr(c.vence) : c.vence === hoje ? 'Vence hoje' : comObra ? `Pagar ${diaSemana(c.vence)}, ${dataBr(c.vence)}` : 'Pagar até ' + dataBr(c.vence);
+  const origem = [c.i >= 0 && `Parcela ${c.i + 1} de ${g.parcelas.length}`, nomeForma(g.forma), g.loja, comObra && obras().length > 1 && 'Obra: ' + obras().find(o => o.id === g.obraId)?.nome].filter(Boolean).map(esc).join(' · ');
   return `<div class="conta"><button class="nome" data-gasto="${g.id}"><b>${esc(g.descricao || nomeCategoria(g.categoria))}</b>
     ${origem ? `<small>${origem}</small>` : ''}<small class="${tarde ? 'atrasada' : ''}"><strong>${dinheiro(c.valor)}</strong> · ${dia}</small></button>
     <button class="paguei" data-paguei="${g.id}" data-parcela="${c.i}">${icone('certo')}Paguei</button></div>`;
@@ -143,6 +154,7 @@ function avisoRede() {
 
 function moldura(miolo, topo) {
   const o = obraAtual();
+  const urgentes = contasAPagar(nuvem.estado().gastos).filter(c => c.vence && c.vence <= dataIso()).length;
   const aba = (n, i, t) => `<button data-ir="${n}" ${tela.nome === n || (n === 'inicio' && tela.nome === 'contas') ? 'aria-current="page"' : ''}>${icone(i)}<span>${t}</span></button>`;
   return `
     <header>${topo || `<button class="obra" data-ir="obras"><small>Obra</small><b>${esc(o.nome)}</b>${icone('trocar')}</button>`}</header>
@@ -150,7 +162,7 @@ function moldura(miolo, topo) {
     <main>${miolo}</main>
     <div class="rodape">
       ${tela.nome === 'lucro' ? `<button class="lancar verde-cheio" data-ir="entrada">${icone('mais')}Lançar entrada</button>` : `<button class="lancar" data-ir="lancar">${icone('mais')}Lançar gasto</button>`}
-      <nav aria-label="Telas">${aba('inicio', 'inicio', 'Início')}${aba('gastos', 'lista', 'Gastos')}${aba('graficos', 'grafico', 'Gráficos')}${aba('lucro', 'lucro', 'Lucro')}</nav>
+      <nav aria-label="Telas">${aba('avisos', 'aviso', `Avisos${urgentes ? `<em class="conte" aria-label="${urgentes} para pagar já">${urgentes}</em>` : ''}`)}${aba('inicio', 'inicio', 'Início')}${aba('gastos', 'lista', 'Gastos')}${aba('graficos', 'grafico', 'Gráficos')}${aba('lucro', 'lucro', 'Lucro')}</nav>
     </div>`;
 }
 
@@ -181,6 +193,26 @@ const telas = {
       const v = $('#cod').value.trim();
       entrar(v.includes('entrar=') ? v.split('entrar=')[1] : v);
     };
+  },
+
+  // Junta as contas de todas as obras: é a primeira tela, para saber o que fazer hoje.
+  avisos() {
+    const hoje = dataIso(), e = nuvem.estado(), contas = contasAPagar(e.gastos), g = separarAvisos(contas, hoje);
+    const receber = e.entradas.filter(x => !x.recebido && x.data <= somarDias(hoje, 7)).sort((a, b) => a.data.localeCompare(b.data));
+    const ja = [...g.atrasadas, ...g.hoje];
+    const grupo = (titulo, l, classe = '') => (l.length ? `<section class="grupo-aviso ${classe}"><h2 class="mes"><span>${titulo}</span><span>${dinheiro(somar(l))}</span></h2>
+      <div class="contas">${l.map(c => linhaConta(c, hoje, true)).join('')}</div></section>` : '');
+    const n = (q, um, varios) => (q === 1 ? '1 ' + um : `${q} ${varios}`);
+    const frases = [g.atrasadas.length && n(g.atrasadas.length, 'conta atrasada', 'contas atrasadas'), g.hoje.length && n(g.hoje.length, 'conta vence hoje', 'contas vencem hoje')].filter(Boolean);
+    const proxima = contas.find(c => c.vence);
+    app.innerHTML = moldura(`
+      ${ja.length ? `<div class="situacao fora">${icone('alerta')}<div><b>${frases.join(' e ')}</b><p>Para pagar já: ${dinheiro(somar(ja))}</p></div></div>`
+        : `<div class="situacao dentro">${icone('certo')}<div><b>Nada para pagar hoje</b><p>${proxima ? `A próxima conta é ${proxima.vence === somarDias(hoje, 1) ? 'amanhã' : `${diaSemana(proxima.vence)}, ${dataBr(proxima.vence)}`}.` : contas.length ? 'As contas em aberto estão sem dia marcado.' : 'Quando lançar um gasto para pagar depois ou parcelado, ele aparece aqui.'}</p></div></div>`}
+      ${grupo('Atrasadas', g.atrasadas, 'urgente')}${grupo('Pagar hoje', g.hoje, 'urgente')}${grupo('Pagar amanhã', g.amanha)}${grupo('Nos próximos 7 dias', g.semana)}${grupo('Nos próximos 30 dias', g.mes)}
+      ${g.semDia.length ? grupo('Sem dia marcado', g.semDia) + '<p class="ajuda">Toque na conta para dizer que dia vai pagar.</p>' : ''}
+      ${g.depois.length ? `<details><summary>Ver mais para frente: ${n(g.depois.length, 'conta', 'contas')}, ${dinheiro(somar(g.depois))}</summary><div class="contas">${g.depois.map(c => linhaConta(c, hoje, true)).join('')}</div></details>` : ''}
+      ${receber.length ? `<section class="grupo-aviso"><h2 class="mes"><span>Dinheiro para receber</span><span>${dinheiro(somar(receber))}</span></h2><div class="contas">${receber.map(x => linhaReceber(x, hoje, true)).join('')}</div></section>` : ''}`,
+      `<div class="topo-avisos"><h1>Avisos</h1><span>${new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>`);
   },
 
   inicio() {
@@ -606,9 +638,7 @@ function lucroDaObra(e, o, hoje) {
       ${r.receita ? linhaValor('Vai receber no total', r.receita) : ''}${linhaValor('Já recebeu', r.recebido)}${r.receita ? linhaValor('Falta receber', r.faltaReceber) : ''}
       ${linhaValor('Já pagou', r.pago)}${linhaValor('Falta pagar', r.aPagar)}${linhaValor('Dinheiro em mãos', r.caixa, 'forte ' + cor(r.caixa))}</dl>
       ${r.caixa < 0 ? '<p class="ajuda">Está negativo: já pagou mais do que recebeu nesta obra.</p>' : ''}</section>
-    ${abertas.length ? `<section><h2>Falta receber</h2>${abertas.map(x => `<div class="conta"><button class="nome" data-entrada="${x.id}"><b>${nome(x)}</b>
-      <small class="${x.data < hoje ? 'atrasada' : ''}">${dinheiro(x.valor)}${x.forma ? ' · ' + nomeForma(x.forma) : ''} · ${x.data < hoje ? 'venceu ' + dataBr(x.data) : x.data === hoje ? 'hoje' : 'até ' + dataBr(x.data)}</small></button>
-      <button class="paguei verde-cheio" data-recebi="${x.id}">${icone('certo')}Recebi</button></div>`).join('')}</section>` : ''}
+    ${abertas.length ? `<section><h2>Falta receber</h2>${abertas.map(x => linhaReceber(x, hoje)).join('')}</section>` : ''}
     ${maior ? `<section><h2>Entrou e saiu por mês</h2><p class="chaves"><span><i class="entrou"></i>Entrou</span><span><i></i>Saiu</span></p>
       <div class="duplas">${saiu.map((m, i) => `<div><span>${barra(entrou[i], 'entrou')}${barra(m, 'saiu')}</span><b>${nomeMes(m.mes, true)}</b></div>`).join('')}</div>
       <details><summary>Ver os valores de cada mês</summary><table><thead><tr><th>Mês</th><th>Entrou</th><th>Saiu</th></tr></thead><tbody>${saiu.map((m, i) =>
@@ -632,7 +662,7 @@ function desenhar() {
     }
     tela = { nome: 'obra' };
   }
-  (telas[tela.nome] || telas.inicio)();
+  (telas[tela.nome] || telas.avisos)();
 }
 
 function guardarObra(id) {
@@ -715,7 +745,7 @@ const fixarEndereco = () => { if (!MODO_EXEMPLO && nuvem.codigo()) history.repla
 
 async function entrar(codigo) {
   nuvem.definirCodigo(decodeURIComponent(codigo.trim()));
-  tela = { nome: 'inicio' };
+  tela = { nome: 'avisos' };
   fixarEndereco();
   await nuvem.atualizar();
   carregou = true;

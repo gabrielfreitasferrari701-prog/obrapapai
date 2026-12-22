@@ -2,6 +2,7 @@
 
 Site simples, feito para celular, para controlar o dinheiro de cada obra: o que saiu, o que entrou, o lucro e a meta.
 
+- **Avisos:** a primeira tela. Junta as contas de todas as obras: atrasadas, de hoje, de amanhã e dos próximos dias.
 - **Início, Gastos e Gráficos:** o dia a dia. Lançar gasto, ver o total, as contas a pagar e para onde foi o dinheiro.
 - **Aba Lucro:** cada obra com local, cliente, entradas, lucro e meta, e a visão de todas juntas.
 - **Parcelado:** em quantas vezes, de que jeito e quando cai cada parcela. As que faltam aparecem em "Contas a pagar", mês a mês, com a compra de origem.

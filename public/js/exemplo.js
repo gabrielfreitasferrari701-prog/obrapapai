@@ -34,7 +34,7 @@ const GASTOS = {
     [3, 210000, 'material', 'Bloco e cimento', 'Depósito São José', 'externa'],
     [5, 180000, 'mao', 'Ajudante, duas semanas', 'Carlos', 'externa'],
     [12, 165000, 'material', 'Ferro e concreto', 'Concreteira Forte', 'externa'],
-    [13, 48000, 'frete', 'Caçamba de entulho', 'Leva Entulho', 'externa'],
+    [13, 48000, 'frete', 'Caçamba de entulho', 'Leva Entulho', 'externa', false, 0],
   ],
   'exemplo-banheiro': [
     [60, 235000, 'material', 'Piso, louça e metais', 'Casa do Piso', 'reboco'],

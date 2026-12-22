@@ -94,6 +94,15 @@ test('parcelas: não perdem centavo, caem no mesmo dia e só contam como pagas q
   assert.throws(() => comObra({}, [{ valor: 33334, parcelas: p.slice(0, 1) }]));
 });
 
+test('avisos: cada conta cai no grupo certo, inclusive na virada do ano', () => {
+  const dias = ['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-06', '2027-01-07', '2027-01-29', '2027-01-30', ''];
+  const g = N.separarAvisos(dias.map(vence => ({ vence })), '2026-12-30');
+  const so = k => g[k].map(c => c.vence);
+  assert.deepEqual(so('atrasadas'), ['2026-12-29']); assert.deepEqual(so('hoje'), ['2026-12-30']); assert.deepEqual(so('amanha'), ['2026-12-31']);
+  assert.deepEqual(so('semana'), ['2027-01-01', '2027-01-06']); assert.deepEqual(so('mes'), ['2027-01-07', '2027-01-29']);
+  assert.deepEqual(so('depois'), ['2027-01-30']); assert.deepEqual(so('semDia'), ['']);
+});
+
 function memoria() {
   const m = new Map(); let n = 0;
   return {

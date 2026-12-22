@@ -105,7 +105,7 @@ h2 { font-size: 1.35rem; margin-bottom: .6rem; }
 .lancar, .principal { display: flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; min-height: 3.8rem; padding: .5rem 1rem; background: var(--amarelo); border-radius: .75rem; font-size: 1.35rem; font-weight: 700; text-align: center; }
 .lancar:active, .principal:active { filter: brightness(.92); }
 .lancar .ic { stroke-width: 3; }
-nav { display: grid; grid-template-columns: repeat(4, 1fr); }
+nav { display: grid; grid-template-columns: repeat(5, 1fr); }
 nav button { display: flex; flex-direction: column; align-items: center; min-height: 3.6rem; padding: .4rem 0; color: var(--tinta-2); font-size: 1rem; font-weight: 600; }
 nav [aria-current] { color: var(--tinta); box-shadow: inset 0 -4px var(--tinta); }
 
@@ -163,6 +163,16 @@ dialog { border: 0; border-radius: 1rem; padding: 1.4rem; width: min(26rem, calc
 dialog::backdrop { background: rgb(15 20 32 / .65); }
 dialog .perigo { width: 100%; min-height: 3.4rem; margin-top: 1.2rem; border-radius: .75rem; background: var(--vermelho); color: #fff; font-weight: 700; text-align: center; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Avisos */
+.topo-avisos { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; min-height: 3rem; align-content: center; }
+.topo-avisos h1 { font-size: 1.5rem; }
+main > .situacao:first-child { margin-top: 0; }
+.grupo-aviso { margin-top: 0; }
+.urgente .mes { color: var(--vermelho); border-color: var(--vermelho); }
+.urgente .conta { box-shadow: inset 0 0 0 2px var(--vermelho); }
+nav button { position: relative; }
+.conte { position: absolute; top: .15rem; left: calc(50% + .35rem); min-width: 1.4rem; padding: 0 .3rem; border-radius: .7rem; background: var(--vermelho); color: #fff; font-size: .95rem; font-style: normal; font-weight: 700; line-height: 1.4rem; text-align: center; }
 
 /* Parcelas */
 .formas { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
@@ -237,6 +247,7 @@ th, td { padding: .6rem .7rem; text-align: right; white-space: nowrap; font-size
 th:first-child { text-align: left; }
 tbody tr { border-top: 1px solid var(--linha); }
 @media (max-width: 22rem) {
+  nav button { font-size: .93rem; }
   .parcela { grid-template-columns: 2rem 1fr; }
   .parcela > :not(b) { grid-column: 2; }
 }
