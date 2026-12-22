@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as N from '../public/js/nucleo.js';
 import { criarServico } from '../lib/servico.js';
+import { criarPush } from '../lib/push.js';
 import { criarWhats, lerContato } from '../lib/whats.js';
 
 const obra = { id: 'obra-001', nome: 'Casa', orcamento: 100000 };
@@ -249,4 +250,35 @@ test('lote: entra tudo ou nada, e repetir não duplica', () => {
   assert.equal(N.somar(duas.gastos), 600); assert.equal(duas.gastos.length, 3);
   assert.throws(() => N.aplicar(e, { tipo: 'lote', itens: [...itens, { tipo: 'gasto.salvar', gasto: gasto({ valor: 0 }) }] }));
   assert.throws(() => N.aplicar(e, { tipo: 'lote', itens: [{ tipo: 'lote', itens: [] }] }), /inválida/);
+});
+
+test('notificação no celular: liga, manda uma vez por dia, tenta de novo quem falhou e esquece quem saiu', async () => {
+  const a = memoria(), idas = [], problema = {};
+  const push = criarPush({ armazem: a, agora: () => new Date('2026-12-29T11:00:00Z'), enviar: async (s, corpo, o) => {
+    const nome = s.endpoint.split('/').pop();
+    if (problema[nome]) throw Object.assign(new Error('x'), { statusCode: problema[nome] });
+    idas.push([nome, JSON.parse(corpo), o.vapidDetails.publicKey]);
+  } });
+  const cel = n => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/' + n, keys: { p256dh: 'abc', auth: 'def' } });
+  for (const ruim of ['http://fcm.googleapis.com/x', 'https://exemplo.com/x', 'https://fcm.googleapis.com.exemplo.com/x', 'https://fcm.googleapis.com:8443/x', 'nada']) {
+    await assert.rejects(push.ligar({ ...cel('x'), endpoint: ruim }), /válido/);
+  }
+  const estado = { ...N.estadoVazio(), avisos: [{ id: 'aviso-01', texto: 'Ligar', vence: '2026-12-30', feito: false }] };
+  assert.equal(await push.mandarDoDia(estado), 'nenhum celular ligado');
+  for (const n of ['um', 'dois', 'tres']) await push.ligar(cel(n));
+  await push.ligar(cel('um')); // repetir não duplica
+  assert.equal(new Set(idas.map(i => i[2])).size, 1);
+  assert.equal(await push.mandarDoDia(N.estadoVazio()), 'nada para avisar');
+  idas.length = 0; problema.dois = 500; problema.tres = 410;
+  await assert.rejects(push.mandarDoDia(estado), /1 de 3/);
+  assert.deepEqual(idas.map(i => i[0]), ['um']); assert.match(idas[0][1].texto, /^Amanhã, 30\/12\n- Ligar$/);
+  delete problema.dois; delete problema.tres;
+  assert.equal(await push.mandarDoDia(estado), '1 enviados'); assert.equal(await push.mandarDoDia(estado), '0 enviados');
+  assert.deepEqual(idas.map(i => i[0]), ['um', 'dois']);
+  await push.desligar(cel('um')); assert.equal((await push.situacao(cel('um').endpoint)).ligado, false);
+
+  const s = criarServico({ armazem: a, codigo: 'segredo', push });
+  assert.equal((await s.mudarPush(pedir({ acao: 'ver' }, 'errado'))).status, 401);
+  assert.equal((await s.mudarPush(pedir({ acao: 'mandarDoDia' }))).status, 400);
+  assert.doesNotMatch(await (await s.mudarPush(pedir({ acao: 'ver' }))).text(), /private/i);
 });

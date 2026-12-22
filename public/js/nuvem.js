@@ -97,11 +97,11 @@ export function criarNuvem({ demo = null, avisar }) {
       }
       avisar('mudou');
     },
-    // Ligar o WhatsApp precisa de resposta na hora, então não entra na fila.
-    async whats(pedido) {
+    // Ligar os avisos precisa de resposta na hora, então não entra na fila. Quais: whats ou push.
+    async ajuste(qual, pedido) {
       let r, corpo;
       try {
-        r = await chamar('/api/whats', pedido && { method: 'POST', body: JSON.stringify(pedido) });
+        r = await chamar('/api/' + qual, pedido && { method: 'POST', body: JSON.stringify(pedido) });
         corpo = await r.json();
       } catch { throw new Error('Não consegui falar com o servidor. Confira a internet.'); }
       if (!r.ok) throw new Error(corpo.erro);

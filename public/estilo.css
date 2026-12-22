@@ -260,3 +260,5 @@ tbody tr { border-top: 1px solid var(--linha); }
 /* A faixa de aviso não atrapalha o toque no que está embaixo dela. */
 #aviso { pointer-events: none; }
 #aviso.visivel button { pointer-events: auto; }
+.passos { margin: 0 0 1rem; padding-left: 1.6rem; }
+.passos li { padding: .4rem 0; line-height: 1.35; }

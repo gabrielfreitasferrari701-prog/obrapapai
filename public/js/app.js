@@ -3,6 +3,7 @@ import {
   somar, maisNovos, agrupar, resumo, resumoObra, porMes, porLoja, planilha, textoWhats,
 } from './nucleo.js';
 import { criarNuvem } from './nuvem.js';
+import { criarCelular } from './celular.js';
 import { exemplo } from './exemplo.js';
 
 const app = document.getElementById('app');
@@ -41,6 +42,8 @@ const icone = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${TRA
 
 /* ---------- Estado da tela ---------- */
 const nuvem = criarNuvem({ demo: MODO_EXEMPLO ? exemplo() : null, avisar: aoMudarNuvem });
+const celular = criarCelular(pedido => nuvem.ajuste('push', pedido));
+let avisosNoCelular = ''; // vazio até descobrir
 let tela = { nome: 'avisos' };
 let filtro = { busca: '', categoria: '', mes: '', soAPagar: false };
 let periodo = 'tudo';
@@ -224,11 +227,13 @@ const telas = {
     app.innerHTML = moldura(`
       ${ja.length ? `<div class="situacao fora">${icone('alerta')}<div><b>${new Intl.ListFormat('pt-BR').format(frases)}</b>${somar(ja) ? `<p>Para pagar já: ${dinheiro(somar(ja))}</p>` : ''}</div></div>`
         : `<div class="situacao dentro">${icone('certo')}<div><b>Nada para hoje</b><p>${proxima ? `${proxima.aviso ? 'O próximo aviso' : 'A próxima conta'} é ${proxima.vence === somarDias(hoje, 1) ? 'amanhã' : `${diaSemana(proxima.vence)}, ${dataBr(proxima.vence)}`}.` : itens.length ? 'As contas em aberto estão sem dia marcado.' : 'Quando lançar um gasto para pagar depois ou parcelado, ele aparece aqui.'}</p></div></div>`}
+      ${avisosNoCelular && avisosNoCelular !== 'ligado' && avisosNoCelular !== 'semSuporte' ? `<button class="principal" ${avisosNoCelular === 'desligado' ? 'data-ligar-celular' : 'data-ir="celular"'}>${icone('aviso')}Receber avisos neste celular</button>` : ''}
       ${grupo('Atrasadas', g.atrasadas, 'urgente')}${grupo('Hoje', g.hoje, 'urgente')}${grupo('Amanhã', g.amanha)}${grupo('Nos próximos 7 dias', g.semana)}${grupo('Nos próximos 30 dias', g.mes)}
       ${g.semDia.length ? grupo('Sem dia marcado', g.semDia) + '<p class="ajuda">Toque na conta para dizer que dia vai pagar.</p>' : ''}
       ${g.depois.length ? `<details><summary>Ver mais para frente: ${n(g.depois.length, 'item', 'itens')}${somar(g.depois) ? ', ' + soma(g.depois) : ''}</summary>${linhas(g.depois)}</details>` : ''}
       <button class="claro" data-ir="aviso">Colocar um aviso</button>
       ${receber.length ? `<section class="grupo-aviso"><h2 class="mes"><span>Dinheiro para receber</span><span>${dinheiro(somar(receber))}</span></h2><div class="contas">${receber.map(x => linhaReceber(x, hoje, true)).join('')}</div></section>` : ''}
+      ${avisosNoCelular === 'ligado' ? `<button class="claro" data-ir="celular">${icone('certo')}Avisos ligados neste celular</button>` : ''}
       ${MODO_EXEMPLO ? '' : '<button class="claro" data-ir="whats">Avisos no WhatsApp</button>'}`,
       `<div class="topo-avisos"><h1>Avisos</h1><span>${new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>`);
   },
@@ -259,6 +264,23 @@ const telas = {
     };
   },
 
+  celular() {
+    const passos = l => `<ol class="passos">${l.map(p => `<li>${p}</li>`).join('')}</ol>`;
+    const corpo = {
+      ligado: `<div class="situacao dentro">${icone('certo')}<div><b>Ligado neste celular</b><p>O aviso chega de manhã, um dia antes e no dia de cada conta ou aviso. Quando não tem nada, não chega nada.</p></div></div>
+        <button class="principal" data-testar-celular>Mandar um teste</button><button class="apagar" data-desligar-celular>Desligar neste celular</button>`,
+      desligado: `<p class="ajuda">O aviso chega de manhã, um dia antes e no dia de cada conta ou aviso.</p><button class="principal" data-ligar-celular>Receber avisos neste celular</button>`,
+      instalar: `<p class="ajuda">No iPhone, o aviso só chega se o site estiver na Tela de Início. É uma vez só:</p>${passos(['Abra este site no <b>Safari</b>.', 'Toque no botão de <b>compartilhar</b>, o quadrado com a seta para cima.',
+        'Toque em <b>Adicionar à Tela de Início</b> e depois em <b>Adicionar</b>.', 'Abra pelo ícone novo, <b>Obra</b>.', 'Toque em <b>Receber avisos neste celular</b> e depois em <b>Permitir</b>.'])}
+        <p class="ajuda">Se ele pedir o código ao abrir, cole o link que você recebeu.</p>`,
+      bloqueado: `<p class="ajuda">Os avisos deste site estão bloqueados no celular. Para liberar:</p>${passos(['Abra os <b>Ajustes</b> ou <b>Configurações</b> do celular.', 'Entre em <b>Notificações</b>.', 'Procure <b>Obra</b> ou o navegador, como o Chrome, e ligue.', 'Volte aqui e abra o site de novo.'])}
+        <p class="ajuda">No Chrome, também dá para tocar no desenho ao lado do endereço do site e liberar as notificações.</p>`,
+      antigo: `<p class="ajuda">Este iPhone precisa ser atualizado para receber os avisos (iOS 16.4 ou mais novo).</p>${passos(['Abra os <b>Ajustes</b>.', 'Toque em <b>Geral</b> e depois em <b>Atualização de Software</b>.', 'Atualize e abra o site de novo.'])}`,
+      semSuporte: '<p class="vazio">Este navegador não recebe avisos. Abra o site no Chrome.</p>',
+    }[avisosNoCelular] || '<p class="ajuda">Carregando...</p>';
+    app.innerHTML = `<header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>Avisos no celular</h1></header><main>${corpo}</main>`;
+  },
+
   async whats() {
     const minha = tela;
     app.innerHTML = `<header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>Avisos no WhatsApp</h1></header><main id="corpo"><p class="ajuda">Carregando...</p></main>`;
@@ -266,7 +288,7 @@ const telas = {
       const botoes = app.querySelectorAll('main button');
       botoes.forEach(b => { b.disabled = true; });
       try {
-        const s = await nuvem.whats(pedido);
+        const s = await nuvem.ajuste('whats', pedido);
         if (tela !== minha) return;
         pintar(s);
         if (certo) avisar(certo);
@@ -777,6 +799,22 @@ async function encolher(arquivo) {
   return c.toDataURL('image/jpeg', 0.65);
 }
 
+async function verCelular() {
+  if (MODO_EXEMPLO || !nuvem.codigo()) return;
+  const agora = await celular.situacao().catch(() => 'semSuporte');
+  if (agora === avisosNoCelular) return;
+  avisosNoCelular = agora;
+  if (tela.nome === 'celular') desenhar();
+  else if (tela.nome === 'avisos' && !document.querySelector('dialog')) manter();
+}
+
+async function noCelular(botao, acao, certo) {
+  botao.disabled = true;
+  try { await celular[acao](); avisar(certo); } catch (e) { avisar(e.message); }
+  botao.disabled = false;
+  await verCelular();
+}
+
 app.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -793,7 +831,10 @@ app.addEventListener('click', e => {
     if (!x || !tentar(() => nuvem.alterar({ tipo: 'entrada.salvar', entrada: { ...x, recebido: true, data: dataIso() } }))) return;
     manter();
     avisar(`Recebido: ${dinheiro(x.valor)}`, 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'entrada.salvar', entrada: x })); manter(); });
-  } else if ('instalar' in d) { instalar.prompt(); instalar = null; desenhar(); }
+  } else if ('ligarCelular' in d) noCelular(b, 'ligar', 'Ligado. O teste chega em alguns segundos.');
+  else if ('testarCelular' in d) noCelular(b, 'testar', 'Teste enviado. Ele chega em alguns segundos.');
+  else if ('desligarCelular' in d) noCelular(b, 'desligar', 'Avisos desligados neste celular.');
+  else if ('instalar' in d) { instalar.prompt(); instalar = null; desenhar(); }
   else if ('semConvite' in d) { localStorage.setItem('obra.sem-convite', '1'); manter(); }
   else if (d.obra) escolherObra(d.obra);
   else if (d.editar) ir('obra', { id: d.editar });
@@ -844,6 +885,7 @@ async function entrar(codigo) {
   await nuvem.atualizar();
   carregou = true;
   desenhar();
+  verCelular();
 }
 
 const doLink = location.hash.match(/entrar=([^&]+)/)?.[1];
@@ -858,7 +900,7 @@ const buscarNovidades = espera => {
   ultima = Date.now();
   nuvem.atualizar();
 };
-document.addEventListener('visibilitychange', () => { ultimoToque = Date.now(); buscarNovidades(10000); });
+document.addEventListener('visibilitychange', () => { ultimoToque = Date.now(); buscarNovidades(10000); if (document.visibilityState === 'visible' && avisosNoCelular === 'bloqueado') verCelular(); });
 addEventListener('pointerdown', () => { ultimoToque = Date.now(); buscarNovidades(60000); }, { passive: true });
 setInterval(() => { if (Date.now() - ultimoToque < 15 * 60000) buscarNovidades(55000); }, 60000);
 addEventListener('online', () => nuvem.atualizar());

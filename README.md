@@ -34,6 +34,12 @@ tentativa falhou. O envio usa o [CallMeBot](https://www.callmebot.com/blog/free-
 O telefone e a chave são digitados no site e ficam no Blob privado (`whats.json`), nunca neste repositório.
 A variável `CRON_SECRET` do Vercel impede que outra pessoa dispare o envio.
 
+## Notificação no celular
+
+O mesmo horário manda também uma notificação para cada celular ligado em Avisos > Receber avisos neste celular (`lib/push.js`).
+Cada celular recebe no máximo uma por dia, e nada quando não há o que avisar. As chaves de envio são criadas no primeiro uso e
+ficam no Blob privado (`push-chaves.json`). No iPhone, só funciona com o site na Tela de Início e iOS 16.4 ou mais novo.
+
 ## Mexer no projeto
 
 ```

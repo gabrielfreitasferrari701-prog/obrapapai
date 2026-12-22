@@ -2,6 +2,11 @@
   "name": "obrapapai",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test testes/*.test.js" },
-  "dependencies": { "@vercel/blob": "^3.0.1" }
+  "scripts": {
+    "test": "node --test testes/*.test.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.1",
+    "web-push": "^4.0.0"
+  }
 }
