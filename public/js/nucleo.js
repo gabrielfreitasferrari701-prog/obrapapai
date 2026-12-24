@@ -281,11 +281,19 @@ export function pagar(g, i, pagoEm = dataIso()) {
 const semVazio = v => (!v || v.length === 0 ? '' : v);
 const igual = (a, b) => JSON.stringify(semVazio(a)) === JSON.stringify(semVazio(b));
 
+// Casas e combinados: cada um tem seu id, então o que o outro celular colocou ou tirou também vale.
+function juntarLista(atual = [], antes = [], novo = []) {
+  const achar = (lista, x) => lista.find(y => y.id === x.id);
+  const meus = novo.filter(x => achar(atual, x) || !achar(antes, x) || !igual(x, achar(antes, x)));
+  return [...meus.map(x => juntar(achar(atual, x), achar(antes, x), x)), ...atual.filter(x => !achar(novo, x) && !achar(antes, x))];
+}
+
 // Fica com o que este celular mudou (antes -> novo) e mantém o que o outro mudou enquanto isso (antes -> atual).
 export function juntar(atual, antes, novo) {
   if (!atual || !antes) return novo;
   const r = { ...novo };
   for (const k of Object.keys(atual)) if (!(k in novo) || igual(novo[k], antes[k])) r[k] = atual[k];
+  for (const k of ['casas', 'combinados']) if (novo[k]) r[k] = juntarLista(atual[k], antes[k], novo[k]);
   const [pAtual, pAntes, pNovo] = [atual, antes, novo].map(x => x.parcelas || []);
   if (pNovo.length && pNovo.length === pAtual.length && pNovo.length === pAntes.length) r.parcelas = pNovo.map((p, i) => juntar(pAtual[i], pAntes[i], p));
   // Valor e parcelas andam juntos: se a mistura não fecha, vale o conjunto que acabou de ser salvo.
@@ -305,6 +313,8 @@ export function aplicar(estado, op) {
     case 'obra.salvar': return { ...estado, obras: gravar(estado.obras, limparObra(comOutros(estado.obras, op.obra), estado)) };
     case 'obra.apagar':
       exigir(![...estado.gastos, ...estado.entradas].some(g => g.obraId === op.id), 'Essa obra tem lançamentos e não pode ser apagada.');
+      // Sem a obra, o gasto apagado não teria para onde voltar.
+      exigir(!estado.lixeira.some(g => g.obraId === op.id), `Essa obra tem gastos apagados que ainda podem voltar. Depois de ${DIAS_LIXEIRA} dias ela pode ser apagada.`);
       return { ...estado, obras: estado.obras.filter(o => o.id !== op.id) };
     case 'gasto.salvar': {
       const gasto = limparGasto(comOutros(estado.gastos, op.gasto), estado);
@@ -522,7 +532,7 @@ export function abasPlanilha(estado) {
     { id: 'parcelas', nome: 'Parcelas', linhas: parcelas, colunas: [col('Vence', 'data'), col('Obra'), col('Compra'), col('Loja ou pessoa'), col('Parcela'), col('Valor', 'dinheiro'), col('Forma'), col('Situação')] },
     { id: 'obras', nome: 'Obras', linhas: estado.obras.map(o => {
       const r = resumoObra(o, estado);
-      return [o.nome, o.local, o.cliente, o.contrato || '', r.recebido, o.orcamento || '', r.gasto, r.aPagar, r.lucro ?? '', `${o.pronto || 0}%`, r.situacao.titulo, o.terminada ? 'Terminada' : 'Em andamento'];
+      return [o.nome, o.local, o.cliente, contratoDe(o) || '', r.recebido, o.orcamento || '', r.gasto, r.aPagar, r.lucro ?? '', `${o.pronto || 0}%`, r.situacao.titulo, o.terminada ? 'Terminada' : 'Em andamento'];
     }), colunas: [col('Obra'), col('Local'), col('Cliente'), col('Vai receber', 'dinheiro'), col('Já recebeu', 'dinheiro'), col('Limite de gasto', 'dinheiro'), col('Gastou', 'dinheiro'), col('Falta pagar', 'dinheiro'),
       col('Lucro que pode vir', 'dinheiro'), col('Pronto'), col('Meta'), col('Situação')] },
     { id: 'avisos', nome: 'Avisos', linhas: [...estado.avisos].sort((a, b) => b.vence.localeCompare(a.vence)).map(a => [a.vence, a.texto, a.feito ? 'Feito' : 'Falta fazer']), colunas: [col('Dia', 'data'), col('Aviso'), col('Situação')] },

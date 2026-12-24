@@ -352,4 +352,21 @@ test('preço de cada unidade e tipo sugerido', () => {
   assert.equal(N.sugerirTipo('', 'posto', [gasto({ loja: 'Posto', categoria: 'combustivel' }), gasto({ loja: 'Posto', categoria: 'combustivel' })]), 'combustivel');
 });
 
+test('dois celulares mudam a mesma obra: casas e combinados dos dois ficam', () => {
+  const c = (id, valor) => ({ id, nome: id, servico: '', valor }), base = { ...obra, combinados: [c('comb-0001', 100), c('comb-0002', 200)], casas: [{ id: 'c1', nome: 'Casa 1', venda: 1 }, { id: 'c2', nome: 'Casa 2', venda: 2 }] };
+  let e = N.aplicar(N.estadoVazio(), { tipo: 'obra.salvar', obra: base });
+  const antes = e.obras[0], salvar = mudou => { e = N.aplicar(e, { tipo: 'obra.salvar', antes, obra: { ...antes, ...mudou } }); };
+  salvar({ combinados: [...antes.combinados, c('comb-0003', 300)], casas: [antes.casas[0], { ...antes.casas[1], venda: 9 }] });
+  salvar({ combinados: [{ ...antes.combinados[1], valor: 250 }, c('comb-0004', 400)], casas: [{ ...antes.casas[0], nome: 'Esquina' }, antes.casas[1]] });
+  assert.deepEqual(e.obras[0].combinados.map(x => [x.id, x.valor]), [['comb-0002', 250], ['comb-0004', 400], ['comb-0003', 300]]);
+  assert.deepEqual(e.obras[0].casas.map(x => [x.nome, x.venda]), [['Esquina', 1], ['Casa 2', 9]]);
+});
+
+test('obra com gasto na lixeira não some, para o gasto poder voltar', () => {
+  let e = N.aplicar(N.aplicar(N.estadoVazio(), { tipo: 'obra.salvar', obra }), { tipo: 'gasto.salvar', gasto: gasto() });
+  e = N.aplicar(e, { tipo: 'gasto.apagar', id: 'gasto-001' });
+  assert.throws(() => N.aplicar(e, { tipo: 'obra.apagar', id: obra.id }), /ainda podem voltar/);
+  assert.equal(N.aplicar(e, { tipo: 'gasto.trazer', id: 'gasto-001' }).gastos.length, 1);
+});
+
 test('versão do site está em dia (se falhar: npm run versao)', () => assert.equal(versaoGravada(), versaoCerta()));

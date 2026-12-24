@@ -303,7 +303,7 @@ const telas = {
     $('form').onsubmit = ev => {
       ev.preventDefault();
       const aviso = { ...antigo, id: antigo?.id || novoId(), texto: $('#texto').value, vence: $('#dia').value };
-      if (!tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso }))) return;
+      if (!tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso, antes: antigo }))) return;
       voltar();
       avisar(`Aviso salvo para ${dataBr(aviso.vence)}.`);
     };
@@ -535,8 +535,12 @@ const telas = {
       caixa.innerHTML = o.casas?.length ? `<fieldset><legend>De qual casa?</legend><div class="formas">${[...o.casas, { id: '', nome: 'Todas' }].map(c =>
         `<label><input type="radio" name="casa" value="${c.id}" ${atual === c.id ? 'checked' : ''}><span>${esc(c.nome)}</span></label>`).join('')}</div></fieldset>` : '';
     };
-    const parcelas = quadroParcelas($('#parcelas'), { valor: g.valor, atuais: g.parcelas, feito: 'Paguei', aoTrocarTotal: t => { $('#valor').value = paraCampo(t); atualizar(); } });
+    const parcelas = quadroParcelas($('#parcelas'), { valor: g.valor, atuais: g.parcelas, feito: 'Paguei', aoTrocarTotal: t => { $('#valor').value = paraCampo(t); $('.valor').classList.remove('veio', 'duvida'); atualizar(); } });
+    const mexeu = new Set();
     f.oninput = e => {
+      mexeu.add(e.target.name || e.target.id);
+      if (e.target.id === 'data') $('#dias').classList.remove('veio', 'duvida');
+      if (e.target.name === 'pago') $('#vence').classList.remove('veio', 'duvida');
       if (e.target.name === 'categoria') escolheuTipo = true;
       // Campo que a pessoa mexeu já foi conferido: perde a borda amarela.
       (e.target.closest('.veio') || e.target).classList.remove('veio', 'duvida');
@@ -546,31 +550,43 @@ const telas = {
     const mostrarFoto = src => { $('#previa').innerHTML = `<img src="${src}" alt="Foto da nota">`; };
     if (g.foto) $('#verFoto').onclick = () => abrirFoto(g.foto);
     if (g.foto) nuvem.foto(g.foto).then(s => $('#previa') && mostrarFoto(s)).catch(() => { if ($('#previa')) $('#previa').textContent = 'A foto não abriu agora. Tente com internet.'; });
+    const marcar = (nome, valor) => { const b = [...f.querySelectorAll(`[name=${nome}]`)].find(x => x.value === valor); if (b) b.checked = true; return b; };
+    // Outra foto: tira o que a anterior preencheu e a pessoa não mexeu, para não salvar o valor de uma nota com a foto de outra.
+    const esquecer = () => {
+      const tirar = alvo => { const tinha = alvo.classList.contains('veio'); alvo.classList.remove('veio', 'duvida'); return tinha; };
+      if (tirar($('.valor'))) $('#valor').value = '';
+      for (const id of ['descricao', 'loja']) if (tirar($('#' + id))) $('#' + id).value = '';
+      if (tirar($('#dias'))) { marcar('dia', hoje); $('#data').value = hoje; }
+      if (tirar($('#caixaForma .formas'))) { f.querySelectorAll('[name=forma]').forEach(b => { b.checked = b.value === g.forma; }); }
+      if (tirar($('#vence'))) { $('#vence').value = ''; marcar('pago', 'sim'); }
+      atualizar();
+    };
     // Põe no formulário o que veio da foto. Não passa por cima do que a pessoa já digitou.
     const preencher = n => {
       const veio = (alvo, campo) => alvo.classList.add('veio', ...(n.incertos.includes(campo) ? ['duvida'] : []));
       const conhecida = lojas.findLast(l => plano(l).length > 3 && plano(n.loja).includes(plano(l)));
-      const marcar = (nome, valor) => { const b = [...f.querySelectorAll(`[name=${nome}]`)].find(x => x.value === valor); if (b) b.checked = true; return b; };
       if (!$('#valor').value.trim()) { $('#valor').value = paraCampo(n.valor); veio($('.valor'), 'valor'); }
       for (const [id, texto] of [['descricao', n.descricao], ['loja', conhecida || n.loja]]) if (texto && !$('#' + id).value.trim()) { $('#' + id).value = texto; veio($('#' + id), id); }
-      if (n.data && marcado('dia') === hoje) {
+      if (n.data && !mexeu.has('dia') && !mexeu.has('data')) {
         if (!marcar('dia', n.data)) { marcar('dia', 'outro'); $('#data').value = n.data; }
         veio($('#dias'), 'data');
       }
-      if (n.forma && marcar('forma', n.forma)) veio($('#caixaForma .formas'), 'forma');
-      if (n.vence > hoje && marcado('pago') === 'sim') { marcar('pago', 'nao'); $('#vence').value = n.vence; veio($('#vence'), 'vence'); }
+      if (n.forma && !mexeu.has('forma') && marcar('forma', n.forma)) veio($('#caixaForma .formas'), 'forma');
+      if (n.vence > hoje && !mexeu.has('pago')) { marcar('pago', 'nao'); $('#vence').value = n.vence; veio($('#vence'), 'vence'); }
       atualizar();
     };
     const lida = (classe, titulo, texto) => { $('#lida').innerHTML = `<div class="lida ${classe}"><img src="${fotoNova.dados}" alt="Foto da nota"><div><b>${titulo}</b><p>${texto}</p></div></div>`; };
     $('#arquivo').onchange = async e => {
       const arq = e.target.files[0];
       if (!arq) return;
+      e.target.value = ''; // senão escolher a mesma foto de novo não faz nada
       const minha = { id: novoId() };
       try { minha.dados = await encolher(arq); } catch { return avisar('Não consegui abrir essa foto. Tente outra.'); }
       if (!f.isConnected) return;
       fotoNova = minha;
       $('#textoFoto').textContent = antigo ? 'Trocar a foto da nota' : 'Tirar outra foto';
       if (antigo) return mostrarFoto(fotoNova.dados);
+      esquecer();
       lida('lendo', 'Lendo a nota...', 'Leva alguns segundos. Se preferir, já pode ir preenchendo.');
       try {
         const nota = await nuvem.lerNota(await encolher(arq, 2000, 0.8));
@@ -595,13 +611,13 @@ const telas = {
         vence: marcado('pago') === 'nao' ? $('#vence').value : '', forma: marcado('forma') || '', pagoEm: pago ? (antigo?.pago ? g.pagoEm : antigo ? hoje : data) : '',
         por: antigo ? g.por : quem(), em: antigo ? g.em : new Date().toISOString(),
         parcelas: parcelado ? parcelas.ler() : [], foto: fotoNova?.id || g.foto };
-      if (!tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto }, fotoNova))) return;
+      if (!tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto, antes: antigo }, fotoNova))) return;
       guardarObra(gasto.obraId);
       // Espera a tela anterior voltar, porque ela fecha qualquer pergunta aberta.
       if (!antigo) addEventListener('popstate', perguntarQuem, { once: true });
       voltar();
       avisar(`Salvo: ${dinheiro(valor)} em ${nomeCategoria(categoria)}`, 'Desfazer', () => {
-        tentar(() => nuvem.alterar(antigo ? { tipo: 'gasto.salvar', gasto: antigo } : { tipo: 'gasto.apagar', id: g.id, por: quem() }));
+        tentar(() => nuvem.alterar(antigo ? { tipo: 'gasto.salvar', gasto: antigo, antes: gasto } : { tipo: 'gasto.apagar', id: g.id, por: quem() }));
         desenhar();
       });
     };
@@ -623,7 +639,7 @@ const telas = {
     const p = $('#pronto');
     if (!p) return;
     p.oninput = () => { $('output').textContent = p.value + '%'; };
-    p.onchange = () => { if (tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra: { ...o, pronto: +p.value } }))) manter(); };
+    p.onchange = () => { if (tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra: { ...o, pronto: +p.value }, antes: o }))) manter(); };
   },
 
   entrada() {
@@ -684,9 +700,9 @@ const telas = {
       }
       const entrada = { ...x, forma, obraId: $('#qual')?.value || x.obraId, valor, tipo, recebido: !futuro(), descricao: $('#descricao').value,
         data: futuro() || marcado('dia') === 'outro' ? $('#data').value : marcado('dia') };
-      if (!tentar(() => nuvem.alterar({ tipo: 'entrada.salvar', entrada }))) return;
+      if (!tentar(() => nuvem.alterar({ tipo: 'entrada.salvar', entrada, antes: antiga }))) return;
       voltar();
-      avisar(`Salvo: ${dinheiro(valor)} em ${obras().find(o => o.id === entrada.obraId).nome}`, 'Desfazer', desfazer(antiga ? { tipo: 'entrada.salvar', entrada: antiga } : apagar));
+      avisar(`Salvo: ${dinheiro(valor)} em ${obras().find(o => o.id === entrada.obraId).nome}`, 'Desfazer', desfazer(antiga ? { tipo: 'entrada.salvar', entrada: antiga, antes: entrada } : apagar));
     };
     if (antiga) $('[data-apagar]').onclick = async () => {
       if (!await perguntar('Apagar esta entrada?', `${dinheiro(x.valor)} · ${x.descricao || nomeEntrada(x.tipo)}`, 'Sim, apagar')) return;
@@ -721,7 +737,7 @@ const telas = {
         <label for="servico">Que serviço? <em>se quiser</em></label><input id="servico" maxlength="80" placeholder="Ex.: Reboco da casa toda" value="${esc(antigo?.servico)}">
         <p class="ajuda">O que ele já recebeu sai dos gastos de mão de obra com esse mesmo nome.</p>
         <button class="principal">Salvar</button>${antigo ? '<button type="button" class="apagar" data-apagar>Apagar este combinado</button>' : ''}</form></main>`;
-    const gravar = combinados => tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra: { ...o, combinados } }));
+    const gravar = combinados => tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra: { ...o, combinados }, antes: o }));
     $('form').onsubmit = ev => {
       ev.preventDefault();
       const novo = { id: antigo?.id || novoId(), nome: $('#nome').value, valor: lerValor($('#valor').value) || 0, servico: $('#servico').value };
@@ -800,10 +816,10 @@ const telas = {
         const n = Math.min(50, parseInt($('#ncasas').value, 10) || 0);
         for (let i = casas.length; i < n; i++) casas.push({ id: `c${i + 1}`, nome: `Casa ${i + 1}`, venda: 0 });
         $('#casas').innerHTML = n < 2 ? '' : casas.slice(0, n).map((c, i) => `<div class="casa"><label for="cn${i}">Nome da casa ${i + 1}</label><input id="cn${i}" maxlength="40" value="${esc(c.nome)}">
-          <label for="cv${i}">Vai vender por quanto? <em>se souber</em></label><div class="valor menor"><span>R$</span><input id="cv${i}" inputmode="decimal" placeholder="0" value="${paraCampo(c.venda)}"></div></div>`).join('');
+          <label for="cv${i}">Vai vender por quanto? <em>se souber</em></label><div class="valor menor"><span>R$</span><input id="cv${i}" inputmode="decimal" placeholder="0" value="${esc(c.digitado ?? paraCampo(c.venda))}"></div></div>`).join('');
       };
       lerCasas = () => [...app.querySelectorAll('.casa')].map((_, i) => ({ id: casas[i].id, nome: $('#cn' + i).value, venda: lido('#cv' + i) }));
-      $('#ncasas').onchange = () => { lerCasas().forEach((c, i) => { casas[i] = { ...c, venda: c.venda || 0 }; }); pintarCasas(); };
+      $('#ncasas').onchange = () => { lerCasas().forEach((c, i) => { casas[i] = { ...c, digitado: $('#cv' + i).value }; }); pintarCasas(); };
       pintarCasas();
       $('form').oninput = prever;
       prever();
@@ -817,7 +833,7 @@ const telas = {
       if (Number.isNaN(area)) { avisar('Não entendi os metros quadrados. Digite assim: 70 ou 70,5'); return $('#area').focus(); }
       const obra = { ...antiga, id: antiga?.id || novoId(), nome: $('#nome').value, orcamento, terminada: !!$('#fim')?.checked,
         ...(completo && { local: $('#local').value, cliente: $('#cliente').value, inicio: $('#inicio').value, contrato, area, casas }) };
-      if (!tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra }))) return;
+      if (!tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra, antes: antiga }))) return;
       if (completo) { guardarObra(obra.id); ir('lucro', { todas: false }); } else escolherObra(obra.id);
     };
     if ($('[data-apagar]')) $('[data-apagar]').onclick = async () => {
@@ -1066,7 +1082,7 @@ app.addEventListener('click', e => {
     const x = nuvem.estado().entradas.find(y => y.id === d.recebi);
     if (!x || !tentar(() => nuvem.alterar({ tipo: 'entrada.salvar', entrada: { ...x, recebido: true, data: dataIso() } }))) return;
     manter();
-    avisar(`Recebido: ${dinheiro(x.valor)}`, 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'entrada.salvar', entrada: x })); manter(); });
+    avisar(`Recebido: ${dinheiro(x.valor)}`, 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'entrada.salvar', entrada: x, antes: { ...x, recebido: true, data: dataIso() } })); manter(); });
   } else if ('ligarCelular' in d) noCelular(b, 'ligar', 'Ligado. O teste chega em alguns segundos.');
   else if ('tentar' in d) { b.disabled = true; b.textContent = 'Tentando...'; nuvem.atualizar().then(() => { if (nuvem.situacao().semRede) { b.disabled = false; b.textContent = 'Tentar de novo'; } }); }
   else if ('testarCelular' in d) noCelular(b, 'testar', 'Teste enviado. Ele chega em alguns segundos.');
@@ -1084,13 +1100,13 @@ app.addEventListener('click', e => {
     const g = nuvem.estado().gastos.find(x => x.id === d.paguei);
     if (!g || !tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto: pagar(g, i) }))) return;
     manter();
-    avisar(`Pago: ${dinheiro(i < 0 ? g.valor : g.parcelas[i].valor)}`, 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto: g })); desenhar(); });
+    avisar(`Pago: ${dinheiro(i < 0 ? g.valor : g.parcelas[i].valor)}`, 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto: g, antes: pagar(g, i) })); desenhar(); });
   } else if (d.aviso) ir('aviso', { id: d.aviso });
   else if (d.feito) {
     const a = nuvem.estado().avisos.find(x => x.id === d.feito);
     if (!a || !tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso: { ...a, feito: true } }))) return;
     manter();
-    avisar('Aviso feito.', 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso: a })); desenhar(); });
+    avisar('Aviso feito.', 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'aviso.salvar', aviso: a, antes: { ...a, feito: true } })); desenhar(); });
   } else if ('whats' in d) open('https://wa.me/?text=' + encodeURIComponent(textoWhats(obraAtual(), gastosDaObra(), dataIso())), '_blank', 'noopener');
   else if ('planilha' in d || 'planilhaGeral' in d) {
     const e2 = nuvem.estado(), quais = d.planilhaGeral ? [obraAtual()] : 'planilhaGeral' in d ? e2.obras : [obraAtual()];
