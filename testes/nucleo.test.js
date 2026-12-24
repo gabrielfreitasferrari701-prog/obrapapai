@@ -157,7 +157,7 @@ test('WhatsApp avisa na véspera e no dia, e só o que falta', () => {
   for (const t of [vespera, dia]) {
     assert.match(t, /Pagar R\$\s500,00: Telha \(parcela 1 de 2\)/); assert.match(t, /Ligar para o vidraceiro/); assert.doesNotMatch(t, /resolvido/);
   }
-  assert.equal(N.avisoDoDia(e, '2026-12-31'), '');
+  assert.match(N.avisoDoDia(e, '2026-12-31'), /^\*Atrasado\*\n/);
   assert.throws(() => N.aplicar(e, { tipo: 'aviso.salvar', aviso: { id: 'aviso-03', texto: ' ', vence: '2026-12-30' } }));
   assert.throws(() => N.aplicar(e, { tipo: 'aviso.salvar', aviso: { id: 'aviso-03', texto: 'x', vence: '' } }));
 });
@@ -282,6 +282,74 @@ test('notificação no celular: liga, manda uma vez por dia, tenta de novo quem 
   assert.equal((await s.mudarPush(pedir({ acao: 'ver' }, 'errado'))).status, 401);
   assert.equal((await s.mudarPush(pedir({ acao: 'mandarDoDia' }))).status, 400);
   assert.doesNotMatch(await (await s.mudarPush(pedir({ acao: 'ver' }))).text(), /private/i);
+});
+
+test('conta atrasada volta a avisar no 1º, 3º e 7º dia e depois toda semana, até pagar', () => {
+  const e = comObra({}, [{ pago: false, vence: '2026-12-10', descricao: 'Areia' }]);
+  const dias = Array.from({ length: 25 }, (_, i) => N.somarDias('2026-12-11', i)).filter(d => N.avisoDoDia(e, d));
+  assert.deepEqual(dias, ['2026-12-11', '2026-12-13', '2026-12-17', '2026-12-24', '2026-12-31']);
+  assert.match(N.avisoDoDia(e, '2026-12-13'), /Areia.*Venceu 10\/12/);
+  const pago = N.aplicar(e, { tipo: 'gasto.salvar', gasto: N.pagar(e.gastos[0], -1, '2026-12-12') });
+  assert.equal(pago.gastos[0].pagoEm, '2026-12-12');
+  assert.equal(N.avisoDoDia(pago, '2026-12-13'), '');
+});
+
+test('dois celulares mudam o mesmo gasto: cada mudança fica', () => {
+  let e = comObra({}, [{ descricao: 'Areia', loja: '' }]);
+  const antes = e.gastos[0];
+  e = N.aplicar(e, { tipo: 'gasto.salvar', antes, gasto: { ...antes, loja: 'Todimo' } });
+  e = N.aplicar(e, { tipo: 'gasto.salvar', antes, gasto: { ...antes, valor: 40000 } });
+  assert.deepEqual([e.gastos[0].loja, e.gastos[0].valor], ['Todimo', 40000]);
+  // Um aumenta o total das parcelas e o outro marca a primeira como paga: a conta tem que fechar.
+  let p = comObra({}, [{ valor: 30000, pago: false, parcelas: N.dividir(30000, 3, '2026-12-01') }]);
+  const a = p.gastos[0];
+  p = N.aplicar(p, { tipo: 'gasto.salvar', antes: a, gasto: N.pagar(a, 0, '2026-12-01') });
+  p = N.aplicar(p, { tipo: 'gasto.salvar', antes: a, gasto: { ...a, valor: 60000, parcelas: N.dividir(60000, 3, '2026-12-01') } });
+  assert.equal(p.gastos[0].valor, 60000);
+  assert.deepEqual(p.gastos[0].parcelas.map(x => [x.valor, x.pago]), [[20000, true], [20000, false], [20000, false]]);
+});
+
+test('apagado vai para a lixeira, volta igual e some depois de 30 dias', () => {
+  let e = comObra({}, [{ descricao: 'Areia' }]);
+  const g = e.gastos[0];
+  e = N.aplicar(e, { tipo: 'gasto.apagar', id: g.id, por: 'Pai' });
+  assert.deepEqual([e.gastos.length, e.lixeira[0].apagadoPor], [0, 'Pai']);
+  assert.deepEqual(N.aplicar(e, { tipo: 'gasto.apagar', id: g.id }), e);
+  const volta = N.aplicar(e, { tipo: 'gasto.trazer', id: g.id });
+  assert.deepEqual([volta.gastos, volta.lixeira], [[g], []]);
+  assert.equal(N.completar({ ...e, lixeira: [{ ...g, apagadoEm: N.somarDias(N.dataIso(), -31) }] }).lixeira.length, 0);
+});
+
+test('celular na versão antiga não apaga os campos novos, nem a etapa antiga', () => {
+  let e = comObra({ area: 70, casas: [{ id: 'c1', nome: 'A', venda: 0 }, { id: 'c2', nome: 'B', venda: 0 }], combinados: [{ id: 'comb-0001', nome: 'Carlos', servico: '', valor: 50000 }] },
+    [{ casa: 'c2', etapa: 'reboco', por: 'Pai', em: '2026-12-20T10:00:00.000Z' }]);
+  const { casa, por, em, pagoEm, etapa, ...velho } = e.gastos[0], { area, casas, combinados, ...obraVelha } = e.obras[0];
+  e = N.aplicar(e, { tipo: 'gasto.salvar', gasto: { ...velho, valor: 1000 } });
+  e = N.aplicar(e, { tipo: 'obra.salvar', obra: obraVelha });
+  assert.deepEqual([e.gastos[0].casa, e.gastos[0].por, e.gastos[0].etapa, e.gastos[0].valor], ['c2', 'Pai', 'reboco', 1000]);
+  assert.deepEqual([e.obras[0].area, e.obras[0].casas.length, e.obras[0].combinados.length], [70, 2, 1]);
+});
+
+test('pedreiro, casa e metro quadrado', () => {
+  const e = comObra({ area: 100, combinados: [{ id: 'comb-0001', nome: 'Carlos', servico: 'Reboco', valor: 90000 }], casas: [1, 2, 3].map(i => ({ id: 'c' + i, nome: 'Casa ' + i, venda: 100000 })) }, [
+    { categoria: 'mao', loja: 'carlos', valor: 20000 }, { categoria: 'mao', loja: 'Carlos', valor: 30000, pago: false }, { categoria: 'mao', loja: 'José', valor: 5000 }, { valor: 10000, casa: 'c2' }]);
+  const [c, j] = N.porPessoa(e.obras[0], e.gastos);
+  assert.deepEqual([c.combinado, c.recebeu, c.falta, j.falta], [90000, 20000, 70000, null]);
+  const casas = N.porCasa(e.obras[0], e.gastos);
+  assert.equal(casas.reduce((t, x) => t + x.custo, 0), 65000);
+  assert.equal(casas[1].so, 10000);
+  const r = N.resumoObra(e.obras[0], e);
+  assert.deepEqual([r.porMetro, r.receita, r.sobrou], [650, 300000, -65000]);
+  assert.throws(() => N.aplicar(e, { tipo: 'obra.salvar', obra: { ...e.obras[0], casas: [{ id: '<b>', nome: 'x' }] } }));
+});
+
+test('preço de cada unidade e tipo sugerido', () => {
+  assert.deepEqual(N.lerQuantidade('Cimento, 100 sacos'), { item: 'cimento', qtd: 100, unidade: 'saco' });
+  assert.deepEqual(N.lerQuantidade('100 sacos de cimento'), { item: 'cimento', qtd: 100, unidade: 'saco' });
+  assert.equal(N.lerQuantidade('Cimento, 10 sacos, e areia, 3 metros'), null);
+  assert.equal(N.precoMedio({ item: 'cimento', unidade: 'saco' }, [gasto({ descricao: 'Cimento, 10 sacos', valor: 40000 }), gasto({ descricao: 'cimento 30 sacos', valor: 140000 })]), 4500);
+  assert.equal(N.sugerirTipo('10 sacos de cimento', '', []), 'material');
+  assert.equal(N.sugerirTipo('', 'posto', [gasto({ loja: 'Posto', categoria: 'combustivel' }), gasto({ loja: 'Posto', categoria: 'combustivel' })]), 'combustivel');
 });
 
 test('versão do site está em dia (se falhar: npm run versao)', () => assert.equal(versaoGravada(), versaoCerta()));

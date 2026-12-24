@@ -4,6 +4,13 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "regions": ["gru1"],
+  "functions": {
+    "api/nota.js": {
+      "maxDuration": 60,
+      "includeFiles": "{modelos/**,node_modules/onnxruntime-node/bin/napi-v6/linux/x64/**}",
+      "excludeFiles": "node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32,linux/arm64}/**"
+    }
+  },
   "crons": [
     { "path": "/api/avisar", "schedule": "0 10 * * *" },
     { "path": "/api/avisar", "schedule": "0 11 * * *" }

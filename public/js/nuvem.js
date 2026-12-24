@@ -76,6 +76,9 @@ export function criarNuvem({ demo = null, avisar }) {
     situacao: () => ({ pendentes: fila.filter(i => i.op).length, semRede, hora: Number(localStorage.getItem(HORA)) || 0 }),
     definirCodigo: c => localStorage.setItem(CHAVE, c),
     alterar(op, foto) {
+      // Leva junto como o item estava, para o servidor não passar por cima do que outro celular mudou.
+      const [onde, acao] = op.tipo.split('.');
+      if (acao === 'salvar' && !op.antes) op = { ...op, antes: estado()[onde + 's'].find(x => x.id === op[onde].id) };
       aplicar(estado(), op); // recusa na hora o que o servidor recusaria
       enfileirar(...(foto ? [{ foto: foto.id, dados: foto.dados }] : []), { op });
     },
@@ -110,6 +113,17 @@ export function criarNuvem({ demo = null, avisar }) {
         r = await chamar('/api/' + qual, pedido && { method: 'POST', body: JSON.stringify(pedido) });
         corpo = await r.json();
       } catch { throw new Error('Não consegui falar com o servidor. Confira a internet.'); }
+      if (!r.ok) throw new Error(corpo.erro);
+      return corpo;
+    },
+    // Manda a foto da nota para ser lida. Nada é gravado: devolve o que preencher.
+    async lerNota(dados) {
+      if (demo) throw new Error('No exemplo a leitura da nota não funciona. Preencha à mão.');
+      let r, corpo;
+      try {
+        r = await fetch('/api/nota', { method: 'POST', body: await (await fetch(dados)).blob(), headers: { 'x-codigo': codigo() }, signal: AbortSignal.timeout(70000) });
+        corpo = await r.json();
+      } catch { throw new Error(navigator.onLine ? 'A leitura demorou demais. Preencha à mão.' : 'Sem internet para ler a nota. Preencha à mão.'); }
       if (!r.ok) throw new Error(corpo.erro);
       return corpo;
     },

@@ -1,10 +1,12 @@
 import {
-  CATEGORIAS, ETAPAS, TIPOS_ENTRADA, FORMAS, nomeForma, nomeCategoria, nomeEtapa, nomeEntrada, lerValor, SEM_DATA, dinheiro, dinheiroCurto, paraCampo, dataIso, somarDias, somarMeses, dataBr, dividir, devendo, contasAPagar, pendencias, separarAvisos, pagar,
+  CATEGORIAS, TIPOS_ENTRADA, FORMAS, nomeForma, nomeCategoria, nomeEntrada, lerValor, SEM_DATA, dinheiro, dinheiroCurto, paraCampo, dataIso, somarDias, somarMeses, dataBr, dividir, devendo, contasAPagar, pendencias, separarAvisos, pagar,
   somar, maisNovos, agrupar, resumo, resumoObra, porMes, porLoja, planilha, textoWhats,
+  plano, sugerirTipo, lerQuantidade, precoMedio, porPessoa, porCasa, nomeCasa, contratoDe, DIAS_LIXEIRA,
 } from './nucleo.js';
 import { criarNuvem } from './nuvem.js';
 import { criarCelular, zerarNumero } from './celular.js';
 import { exemplo } from './exemplo.js';
+import { relatorioPdf } from './pdf.js';
 import { VERSAO } from './versao.js';
 
 const app = document.getElementById('app');
@@ -118,7 +120,23 @@ function tentar(fn) {
   try { fn(); return true; } catch (e) { avisar(e.message); return false; }
 }
 
+// Nome de quem usa este aparelho, para saber quem lançou cada gasto. Pergunta uma vez só, depois de salvar.
+const quem = () => localStorage.getItem('obra.quem') || '';
+function perguntarQuem() {
+  if (MODO_EXEMPLO || localStorage.getItem('obra.quem') !== null) return;
+  const d = document.createElement('dialog');
+  d.innerHTML = `<h2>Quem usa este celular?</h2><p>Assim dá para saber quem lançou cada gasto. É só desta vez.</p>
+    <form method="dialog"><label for="quem">Nome</label><input id="quem" maxlength="30" autocomplete="off" placeholder="Ex.: Pai"><button class="principal">Salvar</button></form><button class="claro">Agora não</button>`;
+  const guardar = nome => { localStorage.setItem('obra.quem', nome); d.close(); };
+  $('form', d).onsubmit = () => guardar($('#quem', d).value.trim());
+  $('.claro', d).onclick = () => guardar('');
+  d.onclose = () => d.remove();
+  document.body.append(d);
+  d.showModal();
+}
+
 /* ---------- Pedaços ---------- */
+const cabecalho = titulo => `<header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>${titulo}</h1></header>`;
 const quando = iso => {
   if (!iso) return SEM_DATA;
   const hoje = dataIso();
@@ -390,11 +408,10 @@ const telas = {
 
   gastos() {
     const todos = maisNovos([...gastosDaObra()].reverse());
-    const plano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const pintar = () => {
       const q = plano(filtro.busca.trim());
       const lista = todos.filter(g => (!filtro.categoria || g.categoria === filtro.categoria) && (!filtro.mes || mesDe(g) === filtro.mes) &&
-        (!filtro.soAPagar || !g.pago) && (!q || plano(`${g.descricao} ${g.loja} ${nomeCategoria(g.categoria)} ${nomeEtapa(g.etapa)}`).includes(q)));
+        (!filtro.soAPagar || !g.pago) && (!q || plano(`${g.descricao} ${g.loja} ${nomeCategoria(g.categoria)} ${nomeCasa(obraAtual(), g.casa)}`).includes(q)));
       const meses = [...new Set(lista.map(mesDe))];
       $('#lista').innerHTML = `<p class="soma"><span>${lista.length === 1 ? '1 gasto' : lista.length + ' gastos'}</span><b>${dinheiro(filtro.soAPagar ? lista.reduce((t, g) => t + devendo(g), 0) : somar(lista))}</b></p>` +
         (lista.length ? meses.map(m => {
@@ -410,7 +427,8 @@ const telas = {
         <select id="fmes" aria-label="Mês">${opc('', 'Todos os meses', filtro.mes)}${meses.map(m => opc(m, nomeMes(m), filtro.mes)).join('')}</select>
         <label class="marca"><input type="checkbox" id="fpagar" ${filtro.soAPagar ? 'checked' : ''}>Só o que falta pagar</label></div>
       <div id="lista"></div>
-      ${todos.length ? '<button class="claro" data-planilha>Baixar planilha para Excel</button>' : ''}`);
+      ${todos.length ? '<button class="claro" data-planilha>Baixar planilha para Excel</button>' : ''}
+      ${nuvem.estado().lixeira.length ? `<button class="claro" data-ir="lixeira">Ver gastos apagados (${nuvem.estado().lixeira.length})</button>` : ''}`);
     $('#busca').oninput = e => { filtro.busca = e.target.value; pintar(); };
     $('#fcat').onchange = e => { filtro.categoria = e.target.value; pintar(); };
     $('#fmes').onchange = e => { filtro.mes = e.target.value; pintar(); };
@@ -423,7 +441,7 @@ const telas = {
     const desde = { tudo: '', mes: hoje.slice(0, 8) + '01', d30: somarDias(hoje, -29) }[periodo];
     const lista = todos.filter(g => g.data >= desde && (!desde || g.data <= hoje));
     const total = somar(lista), meses = porMes(todos, hoje), maior = Math.max(...meses.map(m => m.total), 1), semData = somar(todos.filter(g => !g.data));
-    const etapas = agrupar(lista, g => g.etapa), lojas = porLoja(lista).slice(0, 5);
+    const lojas = porLoja(lista).slice(0, 5);
     const chip = (v, t) => `<button data-periodo="${v}" aria-pressed="${periodo === v}">${t}</button>`;
     app.innerHTML = moldura(`<h1 class="titulo">Gráficos</h1>
       ${!todos.length ? '<p class="vazio">Os gráficos aparecem depois do primeiro gasto.</p>' : `
@@ -434,7 +452,6 @@ const telas = {
       <div class="periodo" role="group" aria-label="Período">${chip('tudo', 'Obra toda')}${chip('mes', 'Este mês')}${chip('d30', '30 dias')}</div>
       <p class="soma"><span>Total</span><b>${dinheiro(total)}</b></p>
       ${lista.length ? `<section><h2>Com o que foi</h2>${barras(agrupar(lista, g => g.categoria), x => nomeCategoria(x.id), total)}</section>
-        ${etapas.some(e => e.id) ? `<section><h2>Por etapa da obra</h2>${barras(etapas, x => nomeEtapa(x.id), total)}</section>` : ''}
         ${lojas.length ? `<section><h2>Quem mais recebeu</h2>${barras(lojas, x => x.nome, total)}</section>` : ''}`
         : '<p class="vazio">Nenhum gasto nesse período.</p>'}
       ${semData && desde ? '<p class="ajuda">Os gastos sem data só entram em Obra toda.</p>' : ''}`}`);
@@ -444,26 +461,33 @@ const telas = {
     const antigo = tela.id && nuvem.estado().gastos.find(g => g.id === tela.id);
     if (tela.id && !antigo) { tela = { nome: 'inicio' }; return desenhar(); }
     const hoje = dataIso(), ontem = somarDias(hoje, -1);
-    const g = antigo ? { ...antigo } : { id: novoId(), obraId: tela.obraId || obraAtual().id, valor: 0, categoria: tela.categoria || '', data: hoje, descricao: '', loja: '', etapa: '', pago: true, vence: '', foto: '' };
-    let fotoNova = null;
+    const g = antigo ? { ...antigo } : { id: novoId(), obraId: tela.obraId || obraAtual().id, valor: 0, categoria: tela.categoria || '', data: hoje, descricao: '', loja: tela.loja || '', casa: '', pago: true, vence: '', foto: '' };
+    let fotoNova = null, escolheuTipo = !!g.categoria;
+    const outros = nuvem.estado().gastos.filter(x => x.id !== g.id);
+    // A forma de pagamento já vem com a última usada nesta obra.
+    if (!antigo) g.forma = outros.filter(x => x.obraId === g.obraId && x.em).at(-1)?.forma || '';
     const escolhas = obras().filter(o => !o.terminada || o.id === g.obraId);
     const lojas = [...new Set(nuvem.estado().gastos.map(x => x.loja).filter(Boolean))].slice(-40);
     app.innerHTML = `
       <header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>${antigo ? 'Mudar gasto' : 'Lançar gasto'}</h1></header>
       <main><form id="fg" novalidate autocomplete="off">
         ${g.foto ? `<button type="button" class="claro ver-foto" id="verFoto">${icone('camera')}${doCaderno(g.foto) ? `Ver a página ${doCaderno(g.foto)} do caderno` : 'Ver a foto da nota'}</button>` : ''}
+        ${antigo ? '' : campoFoto('Tirar foto da nota', 'Preenche sozinho e você confere')}
+        <div id="lida" aria-live="polite"></div>
         ${campoObra(escolhas, g.obraId)}
+        <div id="caixaCasa"></div>
         <label class="grande" for="valor">Quanto foi?</label>
         <div class="valor"><span>R$</span><input id="valor" inputmode="decimal" placeholder="0" value="${paraCampo(g.valor)}"></div>
         <p class="eco" id="eco"></p>
-        <fieldset><legend class="grande">Com o quê?</legend><div class="tipos">${CATEGORIAS.map(([k, t]) =>
-          `<label><input type="radio" name="categoria" value="${k}" ${g.categoria === k ? 'checked' : ''}><span>${icone(k)}${t}</span></label>`).join('')}</div></fieldset>
         <label for="descricao">O que foi? <em>se quiser</em></label>
-        <input id="descricao" maxlength="120" placeholder="Ex.: 10 sacos de cimento" value="${esc(g.descricao)}">
+        <input id="descricao" maxlength="120" placeholder="Ex.: Cimento, 10 sacos" value="${esc(g.descricao)}">
+        <p class="dica" id="preco"></p>
         <label for="loja">Loja ou pessoa <em>se quiser</em></label>
         <input id="loja" maxlength="60" list="lojas" placeholder="Ex.: Depósito São José" value="${esc(g.loja)}">
         <datalist id="lojas">${lojas.map(l => `<option value="${esc(l)}">`).join('')}</datalist>
-        <fieldset><legend>Quando?</legend><div class="opcoes">
+        <fieldset><legend class="grande">Com o quê?</legend><p class="dica" id="dicaTipo"></p><div class="tipos">${CATEGORIAS.map(([k, t]) =>
+          `<label><input type="radio" name="categoria" value="${k}" ${g.categoria === k ? 'checked' : ''}><span>${icone(k)}${t}</span></label>`).join('')}</div></fieldset>
+        <fieldset><legend>Quando?</legend><div class="opcoes" id="dias">
           <label><input type="radio" name="dia" value="${hoje}" ${g.data === hoje ? 'checked' : ''}><span>Hoje</span></label>
           <label><input type="radio" name="dia" value="${ontem}" ${g.data === ontem ? 'checked' : ''}><span>Ontem</span></label>
           <label><input type="radio" name="dia" value="outro" ${g.data && g.data !== hoje && g.data !== ontem ? 'checked' : ''}><span>Outro dia</span></label>
@@ -476,10 +500,9 @@ const telas = {
           <div id="caixaVence"><label for="vence">Pagar até que dia? <em>se quiser</em></label><input type="date" id="vence" value="${g.vence}"></div>
           <div id="parcelas"></div>
           <div id="caixaForma">${campoForma(g.forma)}</div></fieldset>
-        <label for="etapa">Etapa da obra <em>se quiser</em></label>
-        <select id="etapa"><option value="">Não sei / geral</option>${ETAPAS.map(([k, t]) => `<option value="${k}" ${g.etapa === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <label class="foto">${icone('camera')}<span id="textoFoto">${g.foto ? 'Trocar a foto da nota' : 'Tirar foto da nota'}</span><input type="file" id="arquivo" accept="image/*"></label>
+        ${antigo ? campoFoto(g.foto ? 'Trocar a foto da nota' : 'Tirar foto da nota') : ''}
         <div id="previa"></div>
+        ${antigo ? historico(g) : ''}
         ${antigo ? '<button type="button" class="apagar" data-apagar>Apagar este gasto</button>' : ''}
         <div class="salvar"><button class="principal" id="salvar">Salvar</button></div>
       </form></main>`;
@@ -491,24 +514,72 @@ const telas = {
       $('#salvar').textContent = v ? `Salvar ${dinheiro(v)}` : 'Salvar';
       $('#data').hidden = marcado('dia') !== 'outro';
       $('#caixaVence').hidden = marcado('pago') !== 'nao';
-      $('#caixaForma').hidden = marcado('pago') === 'sim';
       $('#parcelas').hidden = marcado('pago') !== 'parcelado';
       parcelas.mudouValor(v || 0);
+      ajudar(v);
+      mostrarCasas();
+    };
+    // Preço de cada unidade e o tipo mais provável. Depois que a pessoa escolhe o tipo, não mexe mais.
+    const ajudar = v => {
+      const q = lerQuantidade($('#descricao').value), media = q && precoMedio(q, outros);
+      $('#preco').textContent = q && v ? `${dinheiro(Math.round(v / q.qtd))} cada ${q.unidade}.${media ? ` Você costuma pagar ${dinheiro(media)}.` : ''}` : '';
+      const tipo = escolheuTipo ? '' : sugerirTipo($('#descricao').value, $('#loja').value, outros);
+      if (!escolheuTipo) f.querySelectorAll('[name=categoria]').forEach(b => { b.checked = b.value === tipo; });
+      $('#dicaTipo').textContent = tipo ? 'Já marquei pelo que você escreveu. Pode trocar.' : '';
+    };
+    const mostrarCasas = () => {
+      const o = obras().find(x => x.id === ($('#qual')?.value || g.obraId)), caixa = $('#caixaCasa');
+      if (caixa.dataset.obra === o.id) return;
+      caixa.dataset.obra = o.id;
+      const atual = nomeCasa(o, g.casa) ? g.casa : '';
+      caixa.innerHTML = o.casas?.length ? `<fieldset><legend>De qual casa?</legend><div class="formas">${[...o.casas, { id: '', nome: 'Todas' }].map(c =>
+        `<label><input type="radio" name="casa" value="${c.id}" ${atual === c.id ? 'checked' : ''}><span>${esc(c.nome)}</span></label>`).join('')}</div></fieldset>` : '';
     };
     const parcelas = quadroParcelas($('#parcelas'), { valor: g.valor, atuais: g.parcelas, feito: 'Paguei', aoTrocarTotal: t => { $('#valor').value = paraCampo(t); atualizar(); } });
-    f.oninput = atualizar;
+    f.oninput = e => {
+      if (e.target.name === 'categoria') escolheuTipo = true;
+      // Campo que a pessoa mexeu já foi conferido: perde a borda amarela.
+      (e.target.closest('.veio') || e.target).classList.remove('veio', 'duvida');
+      atualizar();
+    };
     atualizar();
     const mostrarFoto = src => { $('#previa').innerHTML = `<img src="${src}" alt="Foto da nota">`; };
     if (g.foto) $('#verFoto').onclick = () => abrirFoto(g.foto);
     if (g.foto) nuvem.foto(g.foto).then(s => $('#previa') && mostrarFoto(s)).catch(() => { if ($('#previa')) $('#previa').textContent = 'A foto não abriu agora. Tente com internet.'; });
+    // Põe no formulário o que veio da foto. Não passa por cima do que a pessoa já digitou.
+    const preencher = n => {
+      const veio = (alvo, campo) => alvo.classList.add('veio', ...(n.incertos.includes(campo) ? ['duvida'] : []));
+      const conhecida = lojas.findLast(l => plano(l).length > 3 && plano(n.loja).includes(plano(l)));
+      const marcar = (nome, valor) => { const b = [...f.querySelectorAll(`[name=${nome}]`)].find(x => x.value === valor); if (b) b.checked = true; return b; };
+      if (!$('#valor').value.trim()) { $('#valor').value = paraCampo(n.valor); veio($('.valor'), 'valor'); }
+      for (const [id, texto] of [['descricao', n.descricao], ['loja', conhecida || n.loja]]) if (texto && !$('#' + id).value.trim()) { $('#' + id).value = texto; veio($('#' + id), id); }
+      if (n.data && marcado('dia') === hoje) {
+        if (!marcar('dia', n.data)) { marcar('dia', 'outro'); $('#data').value = n.data; }
+        veio($('#dias'), 'data');
+      }
+      if (n.forma && marcar('forma', n.forma)) veio($('#caixaForma .formas'), 'forma');
+      if (n.vence > hoje && marcado('pago') === 'sim') { marcar('pago', 'nao'); $('#vence').value = n.vence; veio($('#vence'), 'vence'); }
+      atualizar();
+    };
+    const lida = (classe, titulo, texto) => { $('#lida').innerHTML = `<div class="lida ${classe}"><img src="${fotoNova.dados}" alt="Foto da nota"><div><b>${titulo}</b><p>${texto}</p></div></div>`; };
     $('#arquivo').onchange = async e => {
       const arq = e.target.files[0];
       if (!arq) return;
+      const minha = { id: novoId() };
+      try { minha.dados = await encolher(arq); } catch { return avisar('Não consegui abrir essa foto. Tente outra.'); }
+      if (!f.isConnected) return;
+      fotoNova = minha;
+      $('#textoFoto').textContent = antigo ? 'Trocar a foto da nota' : 'Tirar outra foto';
+      if (antigo) return mostrarFoto(fotoNova.dados);
+      lida('lendo', 'Lendo a nota...', 'Leva alguns segundos. Se preferir, já pode ir preenchendo.');
       try {
-        fotoNova = { id: novoId(), dados: await encolher(arq) };
-        mostrarFoto(fotoNova.dados);
-        $('#textoFoto').textContent = 'Trocar a foto da nota';
-      } catch { avisar('Não consegui abrir essa foto. Tente outra.'); }
+        const nota = await nuvem.lerNota(await encolher(arq, 2000, 0.8));
+        if (!f.isConnected || fotoNova !== minha) return;
+        preencher(nota);
+        lida('', 'Li a nota. Confira tudo.', nota.incertos.includes('valor') ? '<strong>Não tenho certeza do valor.</strong> Olhe na nota antes de salvar.' : 'O que está com a borda amarela veio da foto.');
+      } catch (erro) {
+        if (f.isConnected && fotoNova === minha) lida('', 'A foto está guardada', esc(erro.message));
+      }
     };
     f.onsubmit = e => {
       e.preventDefault();
@@ -519,22 +590,26 @@ const telas = {
       const pago = marcado('pago') === 'sim', parcelado = marcado('pago') === 'parcelado';
       if (parcelado && !parcelas.confere()) return;
       if (marcado('dia') === 'outro' && !$('#data').value) { avisar('Escolha o dia do gasto, ou toque em Não sei.'); return $('#data').focus(); }
-      const gasto = { ...g, obraId: $('#qual')?.value || g.obraId, valor, categoria, pago, descricao: $('#descricao').value, loja: $('#loja').value, etapa: $('#etapa').value,
-        data: marcado('dia') === 'outro' ? $('#data').value : marcado('dia'), vence: marcado('pago') === 'nao' ? $('#vence').value : '', forma: pago ? '' : marcado('forma') || '',
+      const data = marcado('dia') === 'outro' ? $('#data').value : marcado('dia');
+      const gasto = { ...g, obraId: $('#qual')?.value || g.obraId, valor, categoria, pago, descricao: $('#descricao').value, loja: $('#loja').value, data, casa: marcado('casa') || '',
+        vence: marcado('pago') === 'nao' ? $('#vence').value : '', forma: marcado('forma') || '', pagoEm: pago ? (antigo?.pago ? g.pagoEm : antigo ? hoje : data) : '',
+        por: antigo ? g.por : quem(), em: antigo ? g.em : new Date().toISOString(),
         parcelas: parcelado ? parcelas.ler() : [], foto: fotoNova?.id || g.foto };
       if (!tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto }, fotoNova))) return;
       guardarObra(gasto.obraId);
+      // Espera a tela anterior voltar, porque ela fecha qualquer pergunta aberta.
+      if (!antigo) addEventListener('popstate', perguntarQuem, { once: true });
       voltar();
       avisar(`Salvo: ${dinheiro(valor)} em ${nomeCategoria(categoria)}`, 'Desfazer', () => {
-        tentar(() => nuvem.alterar(antigo ? { tipo: 'gasto.salvar', gasto: antigo } : { tipo: 'gasto.apagar', id: g.id }));
+        tentar(() => nuvem.alterar(antigo ? { tipo: 'gasto.salvar', gasto: antigo } : { tipo: 'gasto.apagar', id: g.id, por: quem() }));
         desenhar();
       });
     };
     if (antigo) $('[data-apagar]').onclick = async () => {
       if (!await perguntar('Apagar este gasto?', `${dinheiro(g.valor)} · ${g.descricao || nomeCategoria(g.categoria)}`, 'Sim, apagar')) return;
-      if (!tentar(() => nuvem.alterar({ tipo: 'gasto.apagar', id: g.id }))) return;
+      if (!tentar(() => nuvem.alterar({ tipo: 'gasto.apagar', id: g.id, por: quem() }))) return;
       voltar();
-      avisar('Gasto apagado.', 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'gasto.salvar', gasto: antigo })); desenhar(); });
+      avisar('Gasto apagado.', 'Desfazer', () => { tentar(() => nuvem.alterar({ tipo: 'gasto.trazer', id: g.id })); desenhar(); });
     };
     if (!antigo) $('#valor').focus({ preventScroll: true });
   },
@@ -622,6 +697,66 @@ const telas = {
     else $('#valor').focus({ preventScroll: true });
   },
 
+  pessoas() {
+    const o = obraAtual(), mao = gastosDaObra().filter(g => g.categoria === 'mao'), semNome = mao.filter(g => !g.loja), linha = (t, v, c = '') => `<div class="${c}"><dt>${t}</dt><dd>${v}</dd></div>`;
+    app.innerHTML = `${cabecalho('Pedreiros e ajudantes')}<main><p class="ajuda">${esc(o.nome)}</p>
+      <p class="soma"><span>Mão de obra</span><b>${dinheiro(somar(mao))}</b></p>
+      ${porPessoa(o, mao).map(p => `<div class="pessoa"><b class="n">${esc(p.nome)}</b>${p.servico ? `<small>${esc(p.servico)}</small>` : ''}
+        <dl>${p.combinado ? linha('Combinado', dinheiro(p.combinado)) : ''}${linha('Já recebeu', dinheiro(p.recebeu))}
+          ${p.falta === null ? '' : linha(p.falta < 0 ? 'Recebeu a mais' : 'Falta pagar', p.falta ? dinheiro(Math.abs(p.falta)) : 'Nada, está quitado', p.falta < 0 ? 'f vermelho' : 'f')}</dl>
+        ${p.falta > 0 ? `<button class="principal" data-pagar-pessoa="${esc(p.nome)}">Pagar agora</button>` : ''}
+        ${p.combinados.map(c => `<button class="claro" data-combinado="${c.id}">Mudar o combinado${p.combinados.length > 1 ? ` de ${dinheiro(c.valor)}` : ''}</button>`).join('') || `<button class="claro" data-combinar="${esc(p.nome)}">Dizer quanto combinou</button>`}</div>`).join('')
+        || '<p class="vazio">Aqui aparece cada pessoa que recebeu por mão de obra: quanto combinou, quanto já recebeu e quanto falta.</p>'}
+      ${semNome.length ? `<p class="ajuda sem-nome">${semNome.length === 1 ? '1 pagamento está' : semNome.length + ' pagamentos estão'} sem o nome da pessoa: ${dinheiro(somar(semNome))}. Para entrar na conta dela, abra o gasto e escreva o nome em "Loja ou pessoa".</p>` : ''}
+      <button class="claro" data-combinar="">Combinar com outra pessoa</button></main>`;
+  },
+
+  combinado() {
+    const o = obraAtual(), lista = o.combinados || [], antigo = tela.id && lista.find(c => c.id === tela.id);
+    if (tela.id && !antigo) { tela = { nome: 'pessoas' }; return desenhar(); }
+    app.innerHTML = `${cabecalho(antigo ? 'Mudar o combinado' : 'Quanto combinou?')}<main><form novalidate autocomplete="off">
+        <label class="grande" for="nome">Com quem?</label><input id="nome" maxlength="60" placeholder="Ex.: Carlos" value="${esc(antigo?.nome || tela.pessoa)}">
+        <label class="grande" for="valor">Quanto combinou no total?</label>
+        <div class="valor"><span>R$</span><input id="valor" inputmode="decimal" placeholder="0" value="${paraCampo(antigo?.valor)}"></div>
+        <label for="servico">Que serviço? <em>se quiser</em></label><input id="servico" maxlength="80" placeholder="Ex.: Reboco da casa toda" value="${esc(antigo?.servico)}">
+        <p class="ajuda">O que ele já recebeu sai dos gastos de mão de obra com esse mesmo nome.</p>
+        <button class="principal">Salvar</button>${antigo ? '<button type="button" class="apagar" data-apagar>Apagar este combinado</button>' : ''}</form></main>`;
+    const gravar = combinados => tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra: { ...o, combinados } }));
+    $('form').onsubmit = ev => {
+      ev.preventDefault();
+      const novo = { id: antigo?.id || novoId(), nome: $('#nome').value, valor: lerValor($('#valor').value) || 0, servico: $('#servico').value };
+      if (!gravar(antigo ? lista.map(c => (c === antigo ? novo : c)) : [...lista, novo])) return;
+      voltar();
+      avisar('Combinado salvo.');
+    };
+    if (antigo) $('[data-apagar]').onclick = async () => {
+      if (await perguntar('Apagar este combinado?', `${antigo.nome}, ${dinheiro(antigo.valor)}. Os pagamentos continuam guardados.`, 'Sim, apagar') && gravar(lista.filter(c => c !== antigo))) voltar();
+    };
+  },
+
+  casas() {
+    const o = obraAtual();
+    if (!o.casas?.length) { tela = { nome: 'lucro' }; return desenhar(); }
+    app.innerHTML = `${cabecalho('Cada casa')}<main><p class="ajuda">${esc(o.nome)}. O gasto marcado em Todas é dividido por igual.</p>${porCasa(o, gastosDaObra()).map(c => `<div class="pessoa"><b class="n">${esc(c.nome)}</b><dl>
+        ${linhaValor('Gasto só dela', c.so)}${linhaValor('Parte do que é de todas', c.parte)}${linhaValor('Custo da casa', c.custo, 'f')}
+        ${c.venda ? linhaValor('Vai vender por', c.venda) + linhaValor('Venda menos o custo até hoje', c.sobra, 'f ' + cor(c.sobra)) : ''}</dl></div>`).join('')}
+      <button class="claro" data-completar="${o.id}">Mudar nomes e preços de venda</button></main>`;
+  },
+
+  lixeira() {
+    app.innerHTML = `${cabecalho('Gastos apagados')}<main><p class="ajuda">Ficam guardados por ${DIAS_LIXEIRA} dias e não entram em nenhuma soma.</p>${[...nuvem.estado().lixeira].reverse().map(g => `<div class="conta"><span class="nome"><b>${esc(g.descricao || nomeCategoria(g.categoria))}</b>
+        <small><strong>${dinheiro(g.valor)}</strong></small><small>${esc([obras().find(o => o.id === g.obraId)?.nome, `Apagado ${quando(g.apagadoEm).toLowerCase()}${g.apagadoPor ? ' por ' + g.apagadoPor : ''}`].filter(Boolean).join(' · '))}</small></span>
+        <button class="paguei" data-trazer="${g.id}">Trazer de volta</button></div>`).join('') || '<p class="vazio">Nenhum gasto apagado.</p>'}</main>`;
+  },
+
+  relatorio() {
+    const o = obraAtual(), lista = maisNovos([...gastosDaObra()].reverse()), fotos = [...new Set(lista.map(g => g.foto).filter(Boolean))];
+    app.innerHTML = `${cabecalho('Relatório em PDF')}<main><p class="ajuda">${esc(o.nome)}: o resumo da obra e todos os ${lista.length} gastos, para guardar ou mandar ao contador.</p>
+      <button class="principal" data-pdf>Fazer o relatório</button>
+      ${fotos.length ? `<button class="claro" data-pdf="fotos">Fazer com as fotos das notas (${fotos.length})</button>` : ''}<div id="pronta" aria-live="polite"></div></main>`;
+    app.querySelectorAll('[data-pdf]').forEach(b => { b.onclick = () => fazerRelatorio(o, lista, b.dataset.pdf ? fotos : []); });
+  },
+
   obras() {
     const e = nuvem.estado(), atual = obraAtual();
     app.innerHTML = `<header class="simples"><button data-voltar>${icone('voltar')}Voltar</button><h1>Trocar obra</h1></header>${avisoRede()}
@@ -641,7 +776,10 @@ const telas = {
         <label for="cliente">Cliente <em>se quiser</em></label><input id="cliente" maxlength="60" placeholder="Ex.: Antônio" value="${esc(antiga?.cliente)}">
         <label for="inicio">Quando começou? <em>se quiser</em></label><input type="date" id="inicio" max="2100-12-31" value="${antiga?.inicio || ''}">
         <label for="contrato">Quanto vai receber, ou por quanto vai vender? <em>se souber</em></label>
-        <div class="valor menor"><span>R$</span><input id="contrato" inputmode="decimal" placeholder="0" value="${paraCampo(antiga?.contrato)}"></div>` : ''}
+        <div class="valor menor"><span>R$</span><input id="contrato" inputmode="decimal" placeholder="0" value="${paraCampo(antiga?.contrato)}"></div>
+        <label for="area">Quantos metros quadrados construídos? <em>se souber</em></label><input id="area" inputmode="decimal" placeholder="Ex.: 70" value="${antiga?.area ? String(antiga.area).replace('.', ',') : ''}">
+        <label for="ncasas">Quantas casas tem nesta obra?</label><input id="ncasas" inputmode="numeric" maxlength="2" placeholder="1" value="${antiga?.casas?.length || ''}">
+        <div id="casas"></div>` : ''}
         <label for="orc">Quanto pretende gastar no total? <em>se quiser</em></label>
         <div class="valor menor"><span>R$</span><input id="orc" inputmode="decimal" placeholder="0" value="${paraCampo(antiga?.orcamento)}"></div>
         <p class="ajuda">Com esse valor, o sistema avisa quanto ainda dá para gastar.${completo ? ' Ele é a meta da obra.' : ''}</p>
@@ -649,6 +787,7 @@ const telas = {
         ${antiga ? `<label class="marca"><input type="checkbox" id="fim" ${antiga.terminada ? 'checked' : ''}>Esta obra já terminou</label>` : ''}
         <button class="principal">Salvar</button>${vazia && obras().length > 1 ? '<button type="button" class="apagar" data-apagar>Apagar esta obra</button>' : ''}</form></main>`;
     const lido = id => { const t = $(id)?.value.trim(); return t ? lerValor(t) : 0; };
+    let lerCasas = () => [];
     if (completo) {
       const prever = () => {
         const a = lido('#contrato'), b = lido('#orc'), p = $('#previsao');
@@ -656,17 +795,30 @@ const telas = {
         p.className = 'conta-lucro ' + (a < b ? 'ruim' : 'bom');
         p.textContent = a >= b ? `Ficando na meta, o lucro é de ${dinheiro(a - b)}.` : `Assim dá prejuízo de ${dinheiro(b - a)}.`;
       };
+      const casas = (antiga?.casas || []).map(c => ({ ...c }));
+      const pintarCasas = () => {
+        const n = Math.min(50, parseInt($('#ncasas').value, 10) || 0);
+        for (let i = casas.length; i < n; i++) casas.push({ id: `c${i + 1}`, nome: `Casa ${i + 1}`, venda: 0 });
+        $('#casas').innerHTML = n < 2 ? '' : casas.slice(0, n).map((c, i) => `<div class="casa"><label for="cn${i}">Nome da casa ${i + 1}</label><input id="cn${i}" maxlength="40" value="${esc(c.nome)}">
+          <label for="cv${i}">Vai vender por quanto? <em>se souber</em></label><div class="valor menor"><span>R$</span><input id="cv${i}" inputmode="decimal" placeholder="0" value="${paraCampo(c.venda)}"></div></div>`).join('');
+      };
+      lerCasas = () => [...app.querySelectorAll('.casa')].map((_, i) => ({ id: casas[i].id, nome: $('#cn' + i).value, venda: lido('#cv' + i) }));
+      $('#ncasas').onchange = () => { lerCasas().forEach((c, i) => { casas[i] = { ...c, venda: c.venda || 0 }; }); pintarCasas(); };
+      pintarCasas();
       $('form').oninput = prever;
       prever();
     }
     $('form').onsubmit = ev => {
       ev.preventDefault();
       const orcamento = lido('#orc'), contrato = lido('#contrato');
-      if (orcamento === null || contrato === null) return avisar('Não entendi o valor. Digite assim: 50000');
+      if (completo) $('#ncasas').onchange();
+      const casas = lerCasas(), area = Number(($('#area')?.value || '').trim().replace(/\.(?=\d{3})/g, '').replace(',', '.') || 0);
+      if (orcamento === null || contrato === null || casas.some(c => c.venda === null)) return avisar('Não entendi o valor. Digite assim: 50000');
+      if (Number.isNaN(area)) { avisar('Não entendi os metros quadrados. Digite assim: 70 ou 70,5'); return $('#area').focus(); }
       const obra = { ...antiga, id: antiga?.id || novoId(), nome: $('#nome').value, orcamento, terminada: !!$('#fim')?.checked,
-        ...(completo && { local: $('#local').value, cliente: $('#cliente').value, inicio: $('#inicio').value, contrato }) };
+        ...(completo && { local: $('#local').value, cliente: $('#cliente').value, inicio: $('#inicio').value, contrato, area, casas }) };
       if (!tentar(() => nuvem.alterar({ tipo: 'obra.salvar', obra }))) return;
-      if (completo) { guardarObra(obra.id); ir('lucro'); } else escolherObra(obra.id);
+      if (completo) { guardarObra(obra.id); ir('lucro', { todas: false }); } else escolherObra(obra.id);
     };
     if ($('[data-apagar]')) $('[data-apagar]').onclick = async () => {
       if (await perguntar('Apagar esta obra?', antiga.nome, 'Sim, apagar') && tentar(() => nuvem.alterar({ tipo: 'obra.apagar', id: antiga.id }))) voltar();
@@ -735,6 +887,37 @@ function quadroParcelas(caixa, { valor, atuais, feito, aoTrocarTotal }) {
   };
 }
 
+// A foto da nota. No lançamento novo fica em cima de tudo, porque preenche o resto.
+const campoFoto = (titulo, ajuda) => `<label class="foto ${ajuda ? 'primeira' : ''}">${icone('camera')}<span><span id="textoFoto">${titulo}</span>${ajuda ? `<small>${ajuda}</small>` : ''}</span><input type="file" id="arquivo" accept="image/*"></label>`;
+
+// Quem lançou e quando pagou, no pé do gasto.
+function historico(g) {
+  const quando = g.em && new Date(g.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ' às');
+  const frases = [quando && `Lançado${g.por ? ` por ${g.por}` : ''} em ${quando}.`, g.pagoEm && `Pago em ${dataBr(g.pagoEm)}.`].filter(Boolean);
+  return frases.length ? `<p class="ajuda quem">${esc(frases.join(' '))}</p>` : '';
+}
+
+async function fazerRelatorio(o, lista, idsFotos) {
+  const minha = tela, botoes = app.querySelectorAll('[data-pdf]'), dizer = t => { if (tela === minha) $('#pronta').innerHTML = `<p class="ajuda">${t}</p>`; };
+  botoes.forEach(b => { b.disabled = true; });
+  try {
+    const fotos = [];
+    for (const [i, id] of idsFotos.entries()) {
+      dizer(`Buscando as fotos: ${i + 1} de ${idsFotos.length}...`);
+      fotos.push({ src: await nuvem.foto(id), titulo: doCaderno(id) ? `Página ${doCaderno(id)} do caderno` : lista.filter(g => g.foto === id).map(g => `${dinheiro(g.valor)}, ${g.descricao || nomeCategoria(g.categoria)}`).join('; ') });
+      if (tela !== minha) return;
+    }
+    const nome = `relatorio-${plano(o.nome).replace(/[^a-z0-9]+/g, '-')}-${dataIso()}.pdf`;
+    const arquivo = new File([await relatorioPdf(o, nuvem.estado(), lista, fotos)], nome, { type: 'application/pdf' });
+    if (tela !== minha) return;
+    // O iPhone só abre a tela de mandar logo depois de um toque: por isso o botão, em vez de abrir sozinho.
+    $('#pronta').innerHTML = `<div class="situacao dentro">${icone('certo')}<div><b>Relatório pronto</b></div></div>${navigator.canShare?.({ files: [arquivo] }) ? '<button class="whats" id="mandar">Mandar ou guardar</button>' : ''}<a class="claro" id="baixar" download="${nome}">Baixar o PDF</a>`;
+    $('#baixar').href = URL.createObjectURL(arquivo);
+    if ($('#mandar')) $('#mandar').onclick = () => navigator.share({ files: [arquivo] }).catch(() => {});
+  } catch { dizer('Não consegui fazer o relatório. Confira a internet e tente de novo.'); }
+  botoes.forEach(b => { b.disabled = false; });
+}
+
 const campoObra = (lista, id) => (lista.length < 2 ? '' :
   `<label class="grande" for="qual">Em qual obra?</label><select id="qual">${lista.map(o => opcaoObra(o, o.id === id)).join('')}</select>`);
 
@@ -752,7 +935,7 @@ function lucroGeral(e) {
       <span class="nome"><b>${esc(o.nome)}</b>${o.local ? `<small>${icone('local')}${esc(o.local)}</small>` : ''}</span>
       ${selo(r.situacao)}${r.parte !== null ? medidorMeta(r) : ''}
       <span class="par"><span><small>Gastou</small><b>${dinheiro(r.gasto)}</b></span>
-        <span><small>${o.terminada ? 'Lucro' : 'Lucro que pode vir'}</small><b class="${r.lucro === null ? '' : cor(r.lucro)}">${r.lucro === null ? 'Falta preencher' : dinheiro(r.lucro)}</b></span></span></button>`).join('')}
+        <span><small>${r.lucro === null ? 'Sobrou até agora' : o.terminada ? 'Lucro' : 'Lucro que pode vir'}</small><b class="${cor(r.lucro ?? r.sobrou)}">${dinheiro(r.lucro ?? r.sobrou)}</b></span></span></button>`).join('')}
     <button class="claro" data-nova-completa>Cadastrar outra obra</button>
     <button class="claro" data-planilha-geral>Baixar planilha de todas as obras</button>${convite()}`;
 }
@@ -767,21 +950,28 @@ function lucroDaObra(e, o, hoje) {
   const nome = x => esc(x.descricao || nomeEntrada(x.tipo));
   const semData = somar(e.gastos.filter(g => g.obraId === o.id && !g.data));
   const deTipo = c => somar(e.gastos.filter(g => g.obraId === o.id && g.categoria === c));
-  const falta = [!o.contrato && 'quanto vai receber', !o.orcamento && 'quanto pode gastar'].filter(Boolean);
+  const contrato = contratoDe(o), atalho = (tela, desenho, titulo, texto) => `<button data-ir="${tela}">${icone(desenho)}<span><b>${titulo}</b><small>${texto}</small></span></button>`;
+  const foraDaConta = [!deTipo('terreno') && 'O valor do terreno', !contrato && 'Por quanto a obra foi combinada ou vai ser vendida', 'O imposto da venda'].filter(Boolean);
+  const situacaoDaMeta = `<div class="situacao ${s.nivel}">${icone(SELO[s.nivel])}<div><b>${s.titulo}</b><p>${s.texto}</p>${r.parte !== null ? medidorMeta(r) : ''}</div></div>`;
+  const falta = [!contrato && 'quanto vai receber', !o.orcamento && 'quanto pode gastar'].filter(Boolean);
   return `
     ${o.local ? `<a class="local" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.local)}" target="_blank" rel="noopener">${icone('local')}<span>${esc(o.local)}</span></a>` : ''}
     ${o.inicio ? `<p class="ajuda">Começou em ${dataBr(o.inicio)}</p>` : ''}
-    <section class="total"><h1>${o.terminada ? 'Lucro da obra' : 'Lucro que pode vir'}</h1>
-      ${r.lucro === null ? '<p>Preencha quanto vai receber pela obra para ver o lucro.</p>' : `<strong class="${cor(r.lucro)}">${dinheiro(r.lucro)}</strong>
-        <p class="ajuda">${o.terminada ? 'O que recebeu e vai receber, menos o que gastou.' : !o.orcamento ? 'Conta só o que já gastou. Diminui a cada gasto novo.' : r.gasto > o.orcamento ? 'Se não gastar mais nada daqui para a frente.' : 'Se gastar até o limite. Gastando menos, sobra mais.'}</p>`}</section>
-    <div class="situacao ${s.nivel}">${icone(SELO[s.nivel])}<div><b>${s.titulo}</b><p>${s.texto}</p>${r.parte !== null ? medidorMeta(r) : ''}</div></div>
+    ${r.lucro === null ? `<section class="total"><h1>Sobrou até agora</h1><strong class="${cor(r.sobrou)}">${dinheiro(r.sobrou)}</strong>
+        <p class="ajuda">O que já recebeu, menos tudo o que a obra gastou.</p></section>
+      <div class="situacao atencao">${icone('alerta')}<div><b>Ainda não é o lucro final</b><p>Falta entrar na conta:</p><ul>${foraDaConta.map(t => `<li>${t}</li>`).join('')}</ul></div></div>
+      ${r.parte === null ? '' : situacaoDaMeta}` : `<section class="total"><h1>${o.terminada ? 'Lucro da obra' : 'Lucro que pode vir'}</h1><strong class="${cor(r.lucro)}">${dinheiro(r.lucro)}</strong>
+        <p class="ajuda">${o.terminada ? 'O que recebeu e vai receber, menos o que gastou.' : !o.orcamento ? 'Conta só o que já gastou. Diminui a cada gasto novo.' : r.gasto > o.orcamento ? 'Se não gastar mais nada daqui para a frente.' : 'Se gastar até o limite. Gastando menos, sobra mais.'}</p></section>
+      ${situacaoDaMeta}`}
     ${falta.length ? `<button class="principal" data-completar="${o.id}">Preencher ${falta.join(' e ')}</button>` : ''}
     ${o.terminada ? '' : `<section><h2><label for="pronto">Quanto da obra está pronto?</label></h2>
       <div class="andamento"><input type="range" id="pronto" min="0" max="100" step="5" value="${o.pronto || 0}"><output for="pronto">${o.pronto || 0}%</output></div></section>`}
     <section><h2>Contas da obra</h2><dl class="numeros">
       ${r.receita ? linhaValor('Vai receber no total', r.receita) : ''}${linhaValor('Já recebeu', r.recebido)}${r.receita ? linhaValor('Falta receber', r.faltaReceber) : ''}
-      ${linhaValor('Já pagou', r.pago)}${linhaValor('Falta pagar', r.aPagar)}${linhaValor('Dinheiro em mãos', r.caixa, 'forte ' + cor(r.caixa))}</dl>
+      ${linhaValor('Já pagou', r.pago)}${linhaValor('Falta pagar', r.aPagar)}${linhaValor('Dinheiro em mãos', r.caixa, 'forte ' + cor(r.caixa))}${r.porMetro ? linhaValor(`Custo por m² (${String(o.area).replace('.', ',')} m²)`, r.porMetro) : ''}</dl>
       ${r.caixa < 0 ? '<p class="ajuda">Está negativo: já pagou mais do que recebeu nesta obra.</p>' : ''}</section>
+    <section><h2>Ver mais desta obra</h2><div class="atalhos">${atalho('pessoas', 'mao', 'Pedreiros e ajudantes', 'Combinado, pago e o que falta')}
+      ${o.casas?.length ? atalho('casas', 'inicio', 'Cada casa', 'Gasto e lucro de cada uma') : ''}${atalho('relatorio', 'taxa', 'Relatório em PDF', 'Para guardar ou mandar ao contador')}</div></section>
     <section><h2>Terreno e documentos</h2><dl class="numeros">
       ${linhaValor('Terreno', deTipo('terreno'))}${linhaValor('Documentos', deTipo('taxa'))}${linhaValor('Total', deTipo('terreno') + deTipo('taxa'), 'forte')}</dl>
       <p class="ajuda">Já está dentro do que a obra gastou, e diminui o lucro.</p>
@@ -827,9 +1017,9 @@ function escolherObra(id) {
 }
 
 // Diminui a foto antes de guardar: nota legível em cerca de 200 KB.
-async function encolher(arquivo) {
+async function encolher(arquivo, lado = 1400, qualidade = 0.65) {
   const img = await createImageBitmap(arquivo, { imageOrientation: 'from-image' });
-  const escala = Math.min(1, 1400 / Math.max(img.width, img.height));
+  const escala = Math.min(1, lado / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
   c.width = Math.round(img.width * escala);
   c.height = Math.round(img.height * escala);
@@ -837,7 +1027,7 @@ async function encolher(arquivo) {
   x.fillStyle = '#fff';
   x.fillRect(0, 0, c.width, c.height);
   x.drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.65);
+  return c.toDataURL('image/jpeg', qualidade);
 }
 
 async function verCelular() {
@@ -867,6 +1057,10 @@ app.addEventListener('click', e => {
   else if (d.lucro) { guardarObra(d.lucro); ir('lucro', { todas: false }); }
   else if (d.entrada) ir('entrada', { id: d.entrada });
   else if ('novaCompleta' in d) ir('obra', { completo: true });
+  else if (d.combinado) ir('combinado', { id: d.combinado });
+  else if ('combinar' in d) ir('combinado', { pessoa: d.combinar });
+  else if (d.pagarPessoa) ir('lancar', { categoria: 'mao', loja: d.pagarPessoa, obraId: obraAtual().id });
+  else if (d.trazer) { if (tentar(() => nuvem.alterar({ tipo: 'gasto.trazer', id: d.trazer }))) { manter(); avisar('O gasto voltou para a lista.'); } }
   else if (d.completar) ir('obra', { id: d.completar, completo: true });
   else if (d.recebi) {
     const x = nuvem.estado().entradas.find(y => y.id === d.recebi);
@@ -943,8 +1137,9 @@ if (MODO_EXEMPLO) desenhar();
 else if (doLink || nuvem.codigo()) { if (carregou) desenhar(); entrar(doLink || nuvem.codigo()); }
 else desenhar();
 
-// Busca o que foi lançado em outro aparelho: ao voltar para o site e a cada minuto de uso. Parado há 15 minutos, descansa.
-let ultima = Date.now(), ultimoToque = Date.now();
+// Busca o que foi lançado em outro aparelho: ao voltar para o site e de tempos em tempos durante o uso. Cada busca gasta um pouco do plano grátis do Vercel.
+let ultima = Date.now();
+const USANDO = 5 * 60_000;
 // Se já saiu versão nova do site, recarrega. Nunca por cima de quem está digitando.
 let conferida = 0;
 async function conferirVersao() {
@@ -976,9 +1171,8 @@ navigator.serviceWorker?.addEventListener('message', e => {
   if (e.data === 'abrir' && ['inicio', 'contas', 'gastos', 'graficos', 'lucro', 'obras', 'celular'].includes(tela.nome) && !document.querySelector('dialog')) ir('avisos');
   else verNotificacoes();
 });
-document.addEventListener('visibilitychange', () => { ultimoToque = Date.now(); buscarNovidades(10000); if (document.visibilityState === 'visible' && avisosNoCelular === 'bloqueado') verCelular(); });
-addEventListener('pointerdown', () => { ultimoToque = Date.now(); buscarNovidades(60000); }, { passive: true });
-setInterval(() => { if (Date.now() - ultimoToque < 15 * 60000) buscarNovidades(55000); }, 60000);
+document.addEventListener('visibilitychange', () => { buscarNovidades(30_000); if (document.visibilityState === 'visible' && avisosNoCelular === 'bloqueado') verCelular(); });
+addEventListener('pointerdown', () => buscarNovidades(USANDO), { passive: true });
 addEventListener('online', () => nuvem.atualizar());
 // O iPhone às vezes traz a tela congelada de volta, sem carregar de novo.
 addEventListener('pageshow', e => { if (e.persisted) buscarNovidades(0); });

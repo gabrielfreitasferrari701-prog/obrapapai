@@ -1,9 +1,9 @@
 // Planilha ao vivo: lê do servidor tudo que foi lançado, de qualquer aparelho. Só mostra, não muda nada.
-import { abasPlanilha, completar, dinheiro, dataBr, SEM_DATA, somar, devendo } from './nucleo.js';
+import { abasPlanilha, completar, dataIso, dinheiro, dataBr, SEM_DATA, somar, devendo } from './nucleo.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const CHAVE = 'obra.codigo', ESPERA = 60_000, PARADO = 15 * 60_000;
+const CHAVE = 'obra.codigo', ESPERA = 5 * 60_000, PARADO = 15 * 60_000;
 let abas = [], qual = 0, anterior = '', ultimaMexida = Date.now(), ultimaLeitura = 0, lendo = false;
 
 const chamar = url => fetch(url, { headers: { 'x-codigo': localStorage.getItem(CHAVE) || '' }, signal: AbortSignal.timeout(25000) });
@@ -117,11 +117,19 @@ document.addEventListener('click', async ev => {
   }
 });
 $('#atualizar').onclick = atualizar;
+$('#copia').onclick = async () => {
+  if (!anterior) await atualizar();
+  if (!anterior) return dizer('Entre primeiro para baixar a cópia.', true);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([anterior], { type: 'application/json' }));
+  a.download = `copia-obras-${dataIso()}.json`;
+  a.click();
+};
 $('#copiar').onclick = async () => {
   try { await navigator.clipboard.writeText(ligacao); dizer('Ligação copiada. Agora cole na planilha do Google.'); } catch { prompt('Copie a ligação:', ligacao); }
 };
 
-// Lê sozinha a cada minuto, mas descansa se ninguém está olhando, para não gastar o plano grátis.
+// Lê sozinha a cada 5 minutos, mas descansa se ninguém está olhando, para não gastar o plano grátis.
 for (const t of ['pointermove', 'keydown', 'scroll', 'touchstart']) addEventListener(t, () => {
   const estavaParado = Date.now() - ultimaMexida > PARADO;
   ultimaMexida = Date.now();
@@ -131,7 +139,7 @@ setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - u
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   ultimaMexida = Date.now();
-  if (Date.now() - ultimaLeitura > 10_000) atualizar();
+  if (Date.now() - ultimaLeitura > 30_000) atualizar();
 });
 
 const doLink = location.hash.match(/entrar=([^&]+)/)?.[1];

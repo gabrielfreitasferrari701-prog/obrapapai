@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { criarServico } from '../lib/servico.js';
 import { criarWhats } from '../lib/whats.js';
 import { criarPush } from '../lib/push.js';
+import { criarLeitor } from '../lib/nota.js';
+import { lerLetras } from '../lib/letras.js';
 
 const { headers: [{ headers: seguranca }] } = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url)));
 const m = new Map();
@@ -21,9 +23,9 @@ const buscar = async url => {
   console.log(`[WhatsApp]\n${q.get('text')}`);
   return new Response(q.get('apikey') === 'errada' ? 'APIKey is invalid' : 'Message queued.');
 };
-const s = criarServico({ codigo: 'teste', segredo: 'teste', google: 'https://docs.google.com/spreadsheets/', armazem, whats: criarWhats({ armazem, buscar }),
+const s = criarServico({ codigo: 'teste', segredo: 'teste', google: 'https://docs.google.com/spreadsheets/', armazem, leitor: criarLeitor(lerLetras), whats: criarWhats({ armazem, buscar }),
   push: criarPush({ armazem, enviar: async (_, texto) => console.log(`[Notificação]\n${texto}`) }) });
-const rotas = { 'GET /api/dados': s.lerDados, 'POST /api/dados': s.alterar, 'GET /api/foto': s.lerFoto, 'POST /api/foto': s.gravarFoto,
+const rotas = { 'GET /api/dados': s.lerDados, 'POST /api/dados': s.alterar, 'GET /api/foto': s.lerFoto, 'POST /api/foto': s.gravarFoto, 'POST /api/nota': s.lerNota,
   'GET /api/whats': s.verWhats, 'POST /api/whats': s.mudarWhats, 'POST /api/push': s.mudarPush, 'GET /api/planilha': s.planilha, 'GET /api/avisar': s.avisarDoDia };
 const tipos = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
 
@@ -43,4 +45,4 @@ http.createServer(async (req, res) => {
     res.setHeader('Content-Type', tipos[arq.split('.').pop()] || 'application/octet-stream');
     res.end(corpo);
   } catch { res.writeHead(404).end(); }
-}).listen(4173, () => console.log('http://localhost:4173/#entrar=teste'));
+}).listen(process.env.PORT || 4173, function () { console.log(`http://localhost:${this.address().port}/#entrar=teste`); });

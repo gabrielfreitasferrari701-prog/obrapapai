@@ -1,5 +1,6 @@
 // Notificações neste celular: descobre se dá para ligar, liga, testa e desliga.
-const CHAVE = 'obra.push-chave';
+const CHAVE = 'obra.push-chave', CONFERIDO = 'obra.push-conferido';
+const hoje = () => new Date().toDateString();
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -24,7 +25,13 @@ export function criarCelular(pedir) {
       const i = Notification.permission === 'granted' && await inscricao();
       if (!i) return 'desligado';
       // Sem internet confia no que o celular diz.
-      try { return (await pedir({ acao: 'ver', endpoint: i.endpoint })).ligado ? 'ligado' : 'desligado'; } catch { return 'ligado'; }
+      // Pergunta ao servidor uma vez por dia, para não gastar o plano grátis.
+      if (localStorage.getItem(CONFERIDO) === hoje()) return 'ligado';
+      try {
+        if (!(await pedir({ acao: 'ver', endpoint: i.endpoint })).ligado) return 'desligado';
+        localStorage.setItem(CONFERIDO, hoje());
+      } catch { /* fica como o celular diz */ }
+      return 'ligado';
     },
 
     async ligar() {
@@ -47,6 +54,7 @@ export function criarCelular(pedir) {
     async desligar() {
       const i = await inscricao();
       if (!i) return;
+      localStorage.removeItem(CONFERIDO);
       await pedir({ acao: 'desligar', endpoint: i.endpoint });
       await i.unsubscribe();
     },

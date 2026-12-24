@@ -1,8 +1,8 @@
 // Deixa o site abrir sem internet. Com internet, usa sempre a versão mais nova.
-const CACHE = 'obra-5';
+const CACHE = 'obra-6';
 // Quantas notificações chegaram e ainda não foram vistas. O celular.js zera.
 const NAO_VISTAS = 'nao-vistas';
-const ARQUIVOS = ['/', '/estilo.css', '/js/app.js', '/js/nucleo.js', '/js/nuvem.js', '/js/exemplo.js', '/js/celular.js', '/js/versao.js', '/icone.svg',
+const ARQUIVOS = ['/', '/estilo.css', '/js/app.js', '/js/nucleo.js', '/js/nuvem.js', '/js/exemplo.js', '/js/celular.js', '/js/pdf.js', '/js/versao.js', '/icone.svg',
   '/fontes/barlow-latin-400-normal.woff2', '/fontes/barlow-latin-600-normal.woff2', '/fontes/barlow-latin-700-normal.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {

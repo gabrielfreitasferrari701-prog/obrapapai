@@ -1,2 +1,2 @@
 // Gerado por npm run versao.
-export const VERSAO = 'd5e93f';
+export const VERSAO = '9d5d6d';

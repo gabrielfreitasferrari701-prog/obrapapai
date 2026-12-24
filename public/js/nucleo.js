@@ -12,7 +12,8 @@ export const CATEGORIAS = [
   ['outro', 'Outros'],
 ];
 
-export const ETAPAS = [
+// Etapa da obra saiu das telas (24/12/2026). A lista fica para não perder o que já estava gravado.
+const ETAPAS = [
   ['fundacao', 'Terreno e fundação'],
   ['estrutura', 'Paredes e laje'],
   ['telhado', 'Telhado'],
@@ -42,14 +43,20 @@ export const FORMAS = [
 
 const nomeEm = (lista, id, padrao) => lista.find(([k]) => k === id)?.[1] ?? padrao;
 export const nomeCategoria = id => nomeEm(CATEGORIAS, id, 'Outros');
-export const nomeEtapa = id => nomeEm(ETAPAS, id, 'Sem etapa');
 
 export const nomeForma = id => nomeEm(FORMAS, id, '');
 export const nomeEntrada = id => nomeEm(TIPOS_ENTRADA, id, 'Entrada');
 
-export const estadoVazio = () => ({ v: 1, obras: [], gastos: [], entradas: [], avisos: [] });
-// Dados gravados antes de existirem entradas ou avisos continuam valendo.
-export const completar = e => ({ ...estadoVazio(), ...e });
+export const estadoVazio = () => ({ v: 1, obras: [], gastos: [], entradas: [], avisos: [], lixeira: [] });
+// Gasto apagado fica guardado por 30 dias.
+export const DIAS_LIXEIRA = 30;
+// Dados gravados antes de existirem entradas, avisos ou lixeira continuam valendo.
+export function completar(e) {
+  const c = { ...estadoVazio(), ...e };
+  if (!c.lixeira.length) return c;
+  const limite = somarDias(dataIso(), -DIAS_LIXEIRA);
+  return { ...c, lixeira: c.lixeira.filter(g => g.apagadoEm >= limite) };
+}
 
 // "1.234,56" -> 123456 centavos. Devolve null quando o texto não é um valor claro.
 export function lerValor(texto) {
@@ -119,7 +126,37 @@ function limparObra(o, estado) {
     contrato: valorOpcional(o.contrato, 'Valor a receber inválido.'),
     orcamento: valorOpcional(o.orcamento, 'Limite de gasto inválido.'),
     pronto, inicio: o.inicio || '', terminada: !!o.terminada,
+    area: limparArea(o.area), casas: limparCasas(o.casas), combinados: limparCombinados(o.combinados),
   };
+}
+
+function limparArea(v) {
+  const n = Number(v || 0);
+  exigir(n >= 0 && n <= 1_000_000, 'Metros quadrados inválidos.');
+  return Math.round(n * 100) / 100;
+}
+
+const lista = (v, max, msg) => {
+  exigir(!v || (Array.isArray(v) && v.length <= max), msg);
+  return v || [];
+};
+// O número da casa (c1, c2...) não muda quando ela troca de nome.
+function limparCasas(casas) {
+  const limpas = lista(casas, 50, 'Número de casas inválido.').map((c, i) => {
+    exigir(/^c\d{1,2}$/.test(c?.id), 'Casa inválida.');
+    return { id: c.id, nome: texto(c.nome, 40) || `Casa ${i + 1}`, venda: valorOpcional(c.venda, 'Preço de venda inválido.') };
+  });
+  exigir(new Set(limpas.map(c => c.id)).size === limpas.length, 'Casa repetida.');
+  return limpas.length > 1 ? limpas : [];
+}
+function limparCombinados(combinados) {
+  return lista(combinados, 200, 'Lista de pedreiros inválida.').map(c => {
+    exigir(ID.test(c?.id), 'Combinado inválido.');
+    const nome = texto(c.nome, 60), valor = valorOpcional(c.valor, 'Valor combinado inválido.');
+    exigir(nome, 'Escreva o nome da pessoa.');
+    exigir(valor, 'Digite o valor combinado.');
+    return { id: c.id, nome, servico: texto(c.servico, 80), valor };
+  });
 }
 
 function limparEntrada(e, estado) {
@@ -143,7 +180,10 @@ function limparAviso(a) {
 
 function limparGasto(g, estado) {
   exigir(ID.test(g?.id), 'Gasto inválido.');
-  exigir(estado.obras.some(o => o.id === g.obraId), 'Obra não encontrada.');
+  // Campo que não veio (celular ainda na versão antiga) mantém o que já estava gravado.
+  g = { ...estado.gastos.find(x => x.id === g.id), ...g };
+  const obra = estado.obras.find(o => o.id === g.obraId);
+  exigir(obra, 'Obra não encontrada.');
   exigir(Number.isSafeInteger(g.valor) && g.valor > 0 && g.valor <= VALOR_MAXIMO, 'Digite o valor do gasto.');
   exigir(CATEGORIAS.some(([k]) => k === g.categoria), 'Escolha com o que foi o gasto.');
   // Gasto antigo, do caderno, pode não ter dia: fica vazio e aparece como "Sem data".
@@ -158,6 +198,9 @@ function limparGasto(g, estado) {
     etapa: ETAPAS.some(([k]) => k === g.etapa) ? g.etapa : '',
     pago, vence: pago ? '' : aberta?.vence || g.vence || '', parcelas,
     forma: FORMAS.some(([k]) => k === g.forma) ? g.forma : '', foto: g.foto || '',
+    casa: obra.casas?.some(c => c.id === g.casa) ? g.casa : '',
+    pagoEm: pago && dataValida(g.pagoEm) ? g.pagoEm : '',
+    por: texto(g.por, 30), em: /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(g.em) ? g.em : '',
   };
 }
 
@@ -175,7 +218,7 @@ function limparParcelas(parcelas, total) {
   const limpas = parcelas.map(p => {
     exigir(Number.isSafeInteger(p?.valor) && p.valor > 0, 'Confira o valor de cada parcela.');
     exigir(dataValida(p.vence), 'Confira o dia de cada parcela.');
-    return { valor: p.valor, vence: p.vence, pago: !!p.pago };
+    return { valor: p.valor, vence: p.vence, pago: !!p.pago, ...(p.pago && dataValida(p.pagoEm) && { pagoEm: p.pagoEm }) };
   });
   exigir(somar(limpas) === total, 'As parcelas não somam o valor do gasto.');
   return limpas;
@@ -196,14 +239,25 @@ export const pendencias = estado => [
   ...estado.avisos.filter(a => !a.feito).map(a => ({ aviso: a, valor: 0, vence: a.vence })),
 ].sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
 
-// Mensagem do WhatsApp com o que cai hoje e amanhã. Vazia quando não há nada.
+// Conta atrasada volta a ser avisada no 1º, no 3º e no 7º dia, e depois uma vez por semana, até tocar em Paguei.
+function lembrarAtraso(vence, hoje) {
+  const dias = Math.round((Date.parse(hoje) - Date.parse(vence)) / 864e5);
+  return dias === 1 || dias === 3 || dias % 7 === 0;
+}
+
+// Mensagem com o que está atrasado, o que cai hoje e amanhã. Vazia quando não há nada.
 export function avisoDoDia(estado, hoje) {
   const g = separarAvisos(pendencias(estado), hoje), MAXIMO = 8;
   const linha = c => (c.aviso ? `- ${c.aviso.texto}`
     : `- Pagar ${dinheiro(c.valor)}: ${c.g.descricao || nomeCategoria(c.g.categoria)}${c.i >= 0 ? ` (parcela ${c.i + 1} de ${c.g.parcelas.length})` : ''}`);
-  const parte = (titulo, dia, l) => (l.length
-    ? [`*${titulo}, ${dataBr(dia).slice(0, 5)}*\n${l.slice(0, MAXIMO).map(linha).join('\n')}${l.length > MAXIMO ? `\n- E mais ${l.length - MAXIMO}. Veja no site.` : ''}`] : []);
-  return [...parte('Hoje', hoje, g.hoje), ...parte('Amanhã', somarDias(hoje, 1), g.amanha)].join('\n\n');
+  const parte = (titulo, l, dizer = linha) => (l.length
+    ? [`*${titulo}*\n${l.slice(0, MAXIMO).map(dizer).join('\n')}${l.length > MAXIMO ? `\n- E mais ${l.length - MAXIMO}. Veja no site.` : ''}`] : []);
+  const dia = iso => dataBr(iso).slice(0, 5);
+  return [
+    ...parte('Hoje, ' + dia(hoje), g.hoje),
+    ...parte('Atrasado', g.atrasadas.filter(c => lembrarAtraso(c.vence, hoje)), c => `${linha(c)}. ${c.aviso ? 'Era para' : 'Venceu'} ${dia(c.vence)}`),
+    ...parte('Amanhã, ' + dia(somarDias(hoje, 1)), g.amanha),
+  ].join('\n\n');
 }
 
 // Separa as contas pelo que a pessoa precisa fazer agora. Recebe a lista já em ordem de dia.
@@ -217,9 +271,26 @@ export function separarAvisos(contas, hoje) {
   return grupos;
 }
 
-export function pagar(g, i) {
-  if (i < 0) return { ...g, pago: true, vence: '' };
-  return { ...g, parcelas: g.parcelas.map((p, n) => (n === i ? { ...p, pago: true } : p)) };
+export function pagar(g, i, pagoEm = dataIso()) {
+  if (i < 0) return { ...g, pago: true, vence: '', pagoEm };
+  return { ...g, parcelas: g.parcelas.map((p, n) => (n === i ? { ...p, pago: true, pagoEm } : p)) };
+}
+
+/* ---------- Dois celulares mudando a mesma coisa ---------- */
+
+const semVazio = v => (!v || v.length === 0 ? '' : v);
+const igual = (a, b) => JSON.stringify(semVazio(a)) === JSON.stringify(semVazio(b));
+
+// Fica com o que este celular mudou (antes -> novo) e mantém o que o outro mudou enquanto isso (antes -> atual).
+export function juntar(atual, antes, novo) {
+  if (!atual || !antes) return novo;
+  const r = { ...novo };
+  for (const k of Object.keys(atual)) if (!(k in novo) || igual(novo[k], antes[k])) r[k] = atual[k];
+  const [pAtual, pAntes, pNovo] = [atual, antes, novo].map(x => x.parcelas || []);
+  if (pNovo.length && pNovo.length === pAtual.length && pNovo.length === pAntes.length) r.parcelas = pNovo.map((p, i) => juntar(pAtual[i], pAntes[i], p));
+  // Valor e parcelas andam juntos: se a mistura não fecha, vale o conjunto que acabou de ser salvo.
+  if (r.parcelas?.length && somar(r.parcelas) !== r.valor) { r.valor = novo.valor; r.parcelas = pNovo; }
+  return r;
 }
 
 const gravar = (lista, item) =>
@@ -228,16 +299,29 @@ const gravar = (lista, item) =>
 // Aplica uma alteração e devolve um estado novo. Repetir a mesma alteração não duplica nada.
 export function aplicar(estado, op) {
   estado = completar(estado);
+  // op.antes é como o item estava quando a pessoa abriu a tela para mudar.
+  const comOutros = (itens, novo) => juntar(itens.find(x => x.id === novo?.id), op.antes, novo);
   switch (op?.tipo) {
-    case 'obra.salvar': return { ...estado, obras: gravar(estado.obras, limparObra(op.obra, estado)) };
+    case 'obra.salvar': return { ...estado, obras: gravar(estado.obras, limparObra(comOutros(estado.obras, op.obra), estado)) };
     case 'obra.apagar':
       exigir(![...estado.gastos, ...estado.entradas].some(g => g.obraId === op.id), 'Essa obra tem lançamentos e não pode ser apagada.');
       return { ...estado, obras: estado.obras.filter(o => o.id !== op.id) };
-    case 'gasto.salvar': return { ...estado, gastos: gravar(estado.gastos, limparGasto(op.gasto, estado)) };
-    case 'gasto.apagar': return { ...estado, gastos: estado.gastos.filter(g => g.id !== op.id) };
-    case 'entrada.salvar': return { ...estado, entradas: gravar(estado.entradas, limparEntrada(op.entrada, estado)) };
+    case 'gasto.salvar': {
+      const gasto = limparGasto(comOutros(estado.gastos, op.gasto), estado);
+      return { ...estado, gastos: gravar(estado.gastos, gasto), lixeira: estado.lixeira.filter(g => g.id !== gasto.id) };
+    }
+    case 'gasto.apagar': {
+      const g = estado.gastos.find(x => x.id === op.id);
+      if (!g) return estado;
+      return { ...estado, gastos: estado.gastos.filter(x => x !== g), lixeira: [...estado.lixeira, { ...g, apagadoEm: dataIso(), apagadoPor: texto(op.por, 30) }] };
+    }
+    case 'gasto.trazer': {
+      const g = estado.lixeira.find(x => x.id === op.id);
+      return g ? { ...estado, gastos: gravar(estado.gastos, limparGasto(g, estado)), lixeira: estado.lixeira.filter(x => x !== g) } : estado;
+    }
+    case 'entrada.salvar': return { ...estado, entradas: gravar(estado.entradas, limparEntrada(comOutros(estado.entradas, op.entrada), estado)) };
     case 'entrada.apagar': return { ...estado, entradas: estado.entradas.filter(e => e.id !== op.id) };
-    case 'aviso.salvar': return { ...estado, avisos: gravar(estado.avisos, limparAviso(op.aviso)) };
+    case 'aviso.salvar': return { ...estado, avisos: gravar(estado.avisos, limparAviso(comOutros(estado.avisos, op.aviso))) };
     case 'aviso.apagar': return { ...estado, avisos: estado.avisos.filter(a => a.id !== op.id) };
     // Várias alterações de uma vez, como as páginas de um caderno: ou entram todas, ou nenhuma.
     case 'lote':
@@ -284,7 +368,11 @@ function situacao(obra, gasto, receita) {
   return { nivel: 'dentro', titulo: 'Dentro da meta', texto: `Gastou ${pct}% do limite${obra.pronto ? ` e a obra está ${obra.pronto}% pronta` : ''}.` };
 }
 
+// Quando todas as casas têm preço de venda, a soma delas vale como o que a obra vai receber.
+export const contratoDe = o => o.contrato || (o.casas?.length && o.casas.every(c => c.venda) ? o.casas.reduce((t, c) => t + c.venda, 0) : 0);
+
 export function resumoObra(obra, estado) {
+  obra = { ...obra, contrato: contratoDe(obra) };
   const gastos = estado.gastos.filter(g => g.obraId === obra.id), entradas = estado.entradas.filter(e => e.obraId === obra.id);
   const gasto = somar(gastos), recebido = somar(entradas.filter(e => e.recebido));
   const aPagar = gastos.reduce((t, g) => t + devendo(g), 0);
@@ -294,7 +382,8 @@ export function resumoObra(obra, estado) {
   return {
     gasto, recebido, receita,
     pago: gasto - aPagar, aPagar, faltaReceber: receita - recebido,
-    caixa: recebido - (gasto - aPagar),
+    caixa: recebido - (gasto - aPagar), sobrou: recebido - gasto,
+    porMetro: obra.area ? Math.round(gasto / obra.area) : null,
     lucro: obra.contrato ? receita - custoFinal : null,
     parte: obra.orcamento ? gasto / obra.orcamento : null,
     situacao: situacao(obra, gasto, receita),
@@ -310,9 +399,88 @@ export function porMes(gastos, hoje, quantos = 6) {
   });
 }
 
+// Sem acento e em minúsculas, para comparar o que foi digitado de jeitos diferentes.
+export const plano = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+// Quanto cada pedreiro combinou, já recebeu e ainda falta. Junta os combinados da obra com os gastos de mão de obra.
+export function porPessoa(obra, gastos) {
+  const pessoas = new Map(), pegar = nome => {
+    const k = plano(nome);
+    if (!pessoas.has(k)) pessoas.set(k, { nome, servico: '', combinado: 0, combinados: [], recebeu: 0, pagamentos: 0 });
+    return pessoas.get(k);
+  };
+  for (const c of obra.combinados || []) {
+    const p = pegar(c.nome);
+    p.combinado += c.valor;
+    p.combinados.push(c);
+    p.servico = [p.servico, c.servico].filter(Boolean).join(', ');
+  }
+  for (const g of gastos) if (g.categoria === 'mao' && g.loja) {
+    const p = pegar(g.loja);
+    p.recebeu += g.valor - devendo(g);
+    p.pagamentos++;
+  }
+  return [...pessoas.values()].map(p => ({ ...p, falta: p.combinado ? p.combinado - p.recebeu : null }))
+    .sort((a, b) => (b.falta || 0) - (a.falta || 0) || b.recebeu - a.recebeu);
+}
+
+// O gasto que não é de uma casa só é dividido por igual entre todas, sem perder centavo.
+export function porCasa(obra, gastos) {
+  const { casas } = obra, tem = id => casas.some(c => c.id === id);
+  const geral = somar(gastos.filter(g => !tem(g.casa))), cada = Math.floor(geral / casas.length), resto = geral - cada * casas.length;
+  return casas.map((c, i) => {
+    const so = somar(gastos.filter(g => g.casa === c.id)), parte = cada + (i < resto ? 1 : 0);
+    return { ...c, so, parte, custo: so + parte, sobra: c.venda ? c.venda - so - parte : null };
+  });
+}
+export const nomeCasa = (obra, id) => obra?.casas?.find(c => c.id === id)?.nome || '';
+
+/* ---------- Sugestões ---------- */
+
+const TIPO_PELA_PALAVRA = [
+  ['mao', /mao de obra|pedreiro|\bpeao|ajudante|servente|diaria|eletricista|encanador|pintor|marceneiro|azulejista|instalacao|montagem|empreit/],
+  ['comida', /almoco|marmita|refrigerante|lanche|\bagua mineral/],
+  ['combustivel', /gasolina|diesel|etanol|combustivel/],
+  ['frete', /\bfrete|cacamba|entulho/],
+  ['ferramenta', /aluguel|locacao|betoneira|andaime|furadeira/],
+  ['taxa', /imposto|projeto|alvara|\btaxa|cartorio|documento/],
+  ['terreno', /\bterreno|\blote\b/],
+  ['material', /cimento|areia|brita|\bferro|ferragem|tijol|\bfio|fiacao|\bcano|telha|\bpiso|ceramica|tinta|pintura|madeira|\bporta|portao|janela|calha|gesso|forro|pedra|paver|estrutura|tomada|aterro|concreto|argamassa|rejunte|\bcal\b|material/],
+];
+// Primeiro pela palavra. Sem palavra conhecida, o tipo que essa loja mais teve até hoje.
+export function sugerirTipo(descricao, loja, gastos) {
+  const achou = TIPO_PELA_PALAVRA.find(([, r]) => r.test(plano(descricao)));
+  if (achou) return achou[0];
+  const daLoja = plano(loja) ? gastos.filter(g => plano(g.loja) === plano(loja)) : [];
+  if (daLoja.length < 2) return '';
+  const vezes = c => daLoja.filter(g => g.categoria === c).length;
+  return [...new Set(daLoja.map(g => g.categoria))].sort((a, b) => vezes(b) - vezes(a))[0];
+}
+
+const UNIDADE = '(saco|metro|barra|lata|milheiro|caixa|rolo|balde|litro|peca|unidade|diaria|kg|m2|m²|m3|m³)s?';
+const DEPOIS = new RegExp(`^(.+?),? (\\d[\\d.,]*) ?${UNIDADE}$`), ANTES = new RegExp(`^(\\d[\\d.,]*) ?${UNIDADE} (?:de )?(.+)$`);
+// "Cimento, 100 sacos" ou "100 sacos de cimento" -> { item: 'cimento', qtd: 100, unidade: 'saco' }. Só quando é um item sozinho.
+export function lerQuantidade(descricao) {
+  const t = plano(descricao).replace(/\(.*$/, '').trim();
+  let m = t.match(DEPOIS), item = m?.[1], qtd = m?.[2], unidade = m?.[3];
+  if (!m && (m = t.match(ANTES))) [, qtd, unidade, item] = m;
+  if (!m || /,| e |\+/.test(item)) return null;
+  const n = Number(qtd.replace(/\.(?=\d{3})/g, '').replace(',', '.'));
+  return n > 0 ? { item: item.trim(), qtd: n, unidade } : null;
+}
+// Preço médio que já pagou pelo mesmo item, na mesma unidade. Zero quando nunca comprou.
+export function precoMedio({ item, unidade }, gastos) {
+  let valor = 0, qtd = 0;
+  for (const g of gastos) {
+    const q = lerQuantidade(g.descricao);
+    if (q?.item === item && q.unidade === unidade) { valor += g.valor; qtd += q.qtd; }
+  }
+  return qtd ? Math.round(valor / qtd) : 0;
+}
+
 // Mesma loja escrita com ou sem acento e maiúscula conta como uma só.
 export function porLoja(gastos) {
-  const chave = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const chave = plano;
   const nomes = new Map();
   const com = gastos.filter(g => g.loja);
   for (const g of com) if (!nomes.has(chave(g.loja))) nomes.set(chave(g.loja), g.loja);
@@ -328,10 +496,10 @@ export function planilha(estado, obras) {
     const o = obra(x.obraId), base = [dataBr(x.data) || SEM_DATA, o.nome, o.local];
     return x.tipo
       ? [...base, 'Entrou', valor(x.valor), nomeEntrada(x.tipo), x.descricao, '', '', nomeForma(x.forma), x.recebido ? 'Recebido' : 'Falta receber', valor(x.recebido ? 0 : x.valor), '']
-      : [...base, 'Saiu', valor(x.valor), nomeCategoria(x.categoria), x.descricao, x.loja, x.etapa ? nomeEtapa(x.etapa) : '', nomeForma(x.forma),
+      : [...base, 'Saiu', valor(x.valor), nomeCategoria(x.categoria), x.descricao, x.loja, nomeCasa(o, x.casa), nomeForma(x.forma),
         x.parcelas?.length ? `${x.parcelas.filter(p => p.pago).length} de ${x.parcelas.length} parcelas pagas` : x.pago ? 'Pago' : 'Falta pagar', valor(devendo(x)), dataBr(x.vence)];
   });
-  const cab = ['Data', 'Obra', 'Local', 'Entrou ou saiu', 'Valor', 'Tipo', 'Descrição', 'Loja ou pessoa', 'Etapa', 'Forma', 'Situação', 'Em aberto', 'Próximo vencimento'];
+  const cab = ['Data', 'Obra', 'Local', 'Entrou ou saiu', 'Valor', 'Tipo', 'Descrição', 'Loja ou pessoa', 'Casa', 'Forma', 'Situação', 'Em aberto', 'Próximo vencimento'];
   return '\ufeff' + [cab, ...linhas].map(l => l.map(cel).join(';')).join('\r\n');
 }
 
@@ -344,13 +512,13 @@ export function abasPlanilha(estado) {
     ? [x.data, nomeDe(x), 'Entrou', x.valor, x.descricao, '', nomeEntrada(x.tipo), '', x.recebido ? 'Recebido' : 'Falta receber', x.recebido ? 0 : x.valor, nomeForma(x.forma), '', obra(x.obraId).local || '']
     : [x.data, nomeDe(x), 'Saiu', x.valor, x.descricao, x.foto || '', nomeCategoria(x.categoria), x.loja,
       x.parcelas?.length ? `${x.parcelas.filter(p => p.pago).length} de ${x.parcelas.length} parcelas pagas` : x.pago ? 'Pago' : 'Falta pagar',
-      devendo(x), nomeForma(x.forma), x.etapa ? nomeEtapa(x.etapa) : '', obra(x.obraId).local || '']));
+      devendo(x), nomeForma(x.forma), nomeCasa(obra(x.obraId), x.casa), obra(x.obraId).local || '']));
   const parcelas = estado.gastos.flatMap(g => (g.parcelas || []).map((p, i) =>
     [p.vence, nomeDe(g), g.descricao || nomeCategoria(g.categoria), g.loja, `${i + 1} de ${g.parcelas.length}`, p.valor, nomeForma(g.forma), p.pago ? 'Pago' : 'Falta pagar']))
     .sort((a, b) => a[0].localeCompare(b[0]));
   return [
     { id: 'lancamentos', nome: 'Lançamentos', linhas: lancamentos, colunas: [col('Data', 'data'), col('Obra'), col('Entrou ou saiu'), col('Valor', 'dinheiro'), col('Descrição'), col('Foto', 'foto'),
-      col('Tipo'), col('Loja ou pessoa'), col('Situação'), col('Em aberto', 'dinheiro'), col('Forma'), col('Etapa'), col('Local')] },
+      col('Tipo'), col('Loja ou pessoa'), col('Situação'), col('Em aberto', 'dinheiro'), col('Forma'), col('Casa'), col('Local')] },
     { id: 'parcelas', nome: 'Parcelas', linhas: parcelas, colunas: [col('Vence', 'data'), col('Obra'), col('Compra'), col('Loja ou pessoa'), col('Parcela'), col('Valor', 'dinheiro'), col('Forma'), col('Situação')] },
     { id: 'obras', nome: 'Obras', linhas: estado.obras.map(o => {
       const r = resumoObra(o, estado);

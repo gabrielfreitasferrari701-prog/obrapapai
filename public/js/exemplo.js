@@ -7,39 +7,39 @@ const OBRAS = [
   { id: 'exemplo-banheiro', nome: 'Reforma do banheiro', local: 'Rua 7, casa 12, Vila Nova', cliente: 'Pedro', contrato: 850000, orcamento: 550000, pronto: 100, terminada: true },
 ];
 
-// dias atrás, valor, tipo, descrição, loja, etapa, pago, vence em (dias)
+// dias atrás, valor, tipo, descrição, loja, pago, vence em (dias)
 const GASTOS = {
   'exemplo-casa': [
-    [0, 38650, 'material', 'Cimento, 10 sacos', 'Depósito São José', 'reboco'],
-    [1, 120000, 'mao', 'Semana do ajudante', 'Carlos', 'reboco'],
-    [2, 9500, 'comida', 'Marmita da equipe', 'Restaurante da Ana', ''],
-    [4, 184000, 'material', 'Piso da sala e cozinha', 'Casa do Piso', 'reboco', false, 6],
-    [6, 42000, 'frete', 'Caçamba de entulho', 'Leva Entulho', ''],
-    [9, 15000, 'combustivel', 'Gasolina', 'Posto Avenida', ''],
-    [15, 230000, 'mao', 'Eletricista, metade', 'Marcos', 'eletrica'],
-    [18, 96500, 'material', 'Fio, disjuntor e tomada', 'Elétrica Central', 'eletrica'],
-    [24, 280000, 'material', 'Portas e janelas, entrada', 'Esquadrias Lima', 'esquadria', false, -2],
-    [34, 118000, 'material', 'Cano, caixa d’água e registro', 'Depósito São José', 'hidraulica'],
-    [38, 160000, 'mao', 'Encanador', 'Paulo', 'hidraulica'],
-    [47, 540000, 'material', 'Madeira e telha', 'Madeireira Bom Jesus', 'telhado', false, undefined, 4, 'cartao'],
-    [52, 250000, 'mao', 'Montagem do telhado', 'Carlos', 'telhado'],
-    [66, 62000, 'ferramenta', 'Aluguel de betoneira e andaime', 'Loca Tudo', 'estrutura'],
-    [70, 415000, 'material', 'Tijolo, areia e ferro', 'Depósito São José', 'estrutura'],
-    [78, 320000, 'mao', 'Levantar as paredes', 'Carlos', 'estrutura'],
-    [95, 365000, 'material', 'Concreto da fundação', 'Concreteira Forte', 'fundacao'],
-    [99, 88000, 'taxa', 'Alvará e projeto', 'Prefeitura', 'fundacao'],
-    [102, 145000, 'frete', 'Máquina para limpar o terreno', 'Terraplan', 'fundacao'],
+    [0, 38650, 'material', 'Cimento, 10 sacos', 'Depósito São José'],
+    [1, 120000, 'mao', 'Semana do ajudante', 'Carlos'],
+    [2, 9500, 'comida', 'Marmita da equipe', 'Restaurante da Ana'],
+    [4, 184000, 'material', 'Piso da sala e cozinha', 'Casa do Piso', false, 6],
+    [6, 42000, 'frete', 'Caçamba de entulho', 'Leva Entulho'],
+    [9, 15000, 'combustivel', 'Gasolina', 'Posto Avenida'],
+    [15, 230000, 'mao', 'Eletricista, metade', 'Marcos'],
+    [18, 96500, 'material', 'Fio, disjuntor e tomada', 'Elétrica Central'],
+    [24, 280000, 'material', 'Portas e janelas, entrada', 'Esquadrias Lima', false, -2],
+    [34, 118000, 'material', 'Cano, caixa d’água e registro', 'Depósito São José'],
+    [38, 160000, 'mao', 'Encanador', 'Paulo'],
+    [47, 540000, 'material', 'Madeira e telha', 'Madeireira Bom Jesus', false, undefined, 4, 'cartao'],
+    [52, 250000, 'mao', 'Montagem do telhado', 'Carlos'],
+    [66, 62000, 'ferramenta', 'Aluguel de betoneira e andaime', 'Loca Tudo'],
+    [70, 415000, 'material', 'Tijolo, areia e ferro', 'Depósito São José'],
+    [78, 320000, 'mao', 'Levantar as paredes', 'Carlos'],
+    [95, 365000, 'material', 'Concreto da fundação', 'Concreteira Forte'],
+    [99, 88000, 'taxa', 'Alvará e projeto', 'Prefeitura'],
+    [102, 145000, 'frete', 'Máquina para limpar o terreno', 'Terraplan'],
   ],
   'exemplo-muro': [
-    [3, 210000, 'material', 'Bloco e cimento', 'Depósito São José', 'externa'],
-    [5, 180000, 'mao', 'Ajudante, duas semanas', 'Carlos', 'externa'],
-    [12, 165000, 'material', 'Ferro e concreto', 'Concreteira Forte', 'externa'],
-    [13, 48000, 'frete', 'Caçamba de entulho', 'Leva Entulho', 'externa', false, 0],
+    [3, 210000, 'material', 'Bloco e cimento', 'Depósito São José'],
+    [5, 180000, 'mao', 'Ajudante, duas semanas', 'Carlos'],
+    [12, 165000, 'material', 'Ferro e concreto', 'Concreteira Forte'],
+    [13, 48000, 'frete', 'Caçamba de entulho', 'Leva Entulho', false, 0],
   ],
   'exemplo-banheiro': [
-    [60, 235000, 'material', 'Piso, louça e metais', 'Casa do Piso', 'reboco'],
-    [58, 190000, 'mao', 'Azulejista', 'Jonas', 'reboco'],
-    [62, 62000, 'mao', 'Encanador', 'Paulo', 'hidraulica'],
+    [60, 235000, 'material', 'Piso, louça e metais', 'Casa do Piso'],
+    [58, 190000, 'mao', 'Azulejista', 'Jonas'],
+    [62, 62000, 'mao', 'Encanador', 'Paulo'],
   ],
 };
 
@@ -56,8 +56,8 @@ export function exemplo() {
   return {
     v: 1,
     obras: OBRAS,
-    gastos: cada(GASTOS, (obraId, [dias, valor, categoria, descricao, loja, etapa, pago = true, vence, vezes, forma = ''], i) => ({
-      id: `${obraId}-g${i}`, obraId, valor, categoria, descricao, loja, etapa, pago, data: dia(-dias), vence: vence === undefined ? '' : dia(vence), foto: '', forma,
+    gastos: cada(GASTOS, (obraId, [dias, valor, categoria, descricao, loja, pago = true, vence, vezes, forma = ''], i) => ({
+      id: `${obraId}-g${i}`, obraId, valor, categoria, descricao, loja, pago, data: dia(-dias), vence: vence === undefined ? '' : dia(vence), foto: '', forma,
       // Compra parcelada: a primeira caiu no dia da compra e já foi paga.
       parcelas: vezes ? dividir(valor, vezes, dia(-dias), true).map(p => ({ ...p, pago: p.vence < dataIso() })) : [],
     })),

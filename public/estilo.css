@@ -276,3 +276,33 @@ dialog.foto-cheia { width: 100vw; height: 100dvh; max-width: none; max-height: n
 .foto-cheia img { display: block; width: 100%; }
 .foto-cheia img.grande { width: 220%; max-width: none; }
 .numeros dd { white-space: nowrap; }
+
+/* Foto que preenche o lançamento */
+.dica { color: #0a4d14; font-weight: 600; }
+.dica:not(:empty) { margin: .4rem 0; }
+.foto.primeira { margin-top: 0; background: var(--tinta); color: #fff; border: 0; min-height: 4.6rem; font-size: 1.2rem; }
+.foto.primeira small { display: block; font-weight: 400; color: #c3cad8; }
+.lida { display: flex; gap: 1rem; align-items: center; margin-top: .8rem; padding: .8rem; background: #fff4cf; border-radius: .75rem; }
+.lida img { width: 5.5rem; max-height: 8rem; object-fit: cover; border-radius: .3rem; }
+.lida b { font-size: 1.2rem; }
+.lida.lendo { background: var(--papel); }
+.lida.lendo img { opacity: .5; }
+form .valor.veio, form input.veio:not([type=radio]) { border-color: #d99e00; background: #fffaf0; }
+form .opcoes.veio, form .formas.veio { outline: 3px solid #d99e00; outline-offset: 3px; border-radius: .6rem; }
+form .valor.duvida { border-color: var(--vermelho); }
+
+/* Ver mais desta obra */
+.atalhos { background: var(--papel); border-radius: .75rem; }
+.atalhos button { display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 4.4rem; padding: .6rem 1rem; }
+.atalhos button + button { border-top: 1px solid var(--linha); }
+.atalhos b, .atalhos small { display: block; }
+.situacao ul { margin: 0; padding-left: 1.2rem; }
+.pessoa { margin-top: .8rem; padding: 1rem; background: var(--papel); border-radius: .75rem; }
+.pessoa .n { display: block; font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
+.pessoa dl { margin-top: .4rem; }
+.pessoa dl div { display: flex; justify-content: space-between; gap: 1rem; padding: .25rem 0; }
+.pessoa dd { white-space: nowrap; }
+.pessoa dd, .pessoa .f { font-weight: 700; }
+.pessoa .f.verde dd { color: var(--verde); }
+.sem-nome, .quem { margin-top: 1.2rem; }
+a.claro { display: grid; place-items: center; color: inherit; text-decoration: none; }
